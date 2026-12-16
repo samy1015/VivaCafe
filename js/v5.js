@@ -46,35 +46,6 @@
     if (changed) write('rules', rules);
     return rules;
   }
-  function rewardStatus(c) {
-    const orders = getOrders().filter(o => o.customerId === c.id && o.state !== 'cancelled'),
-      month = today().slice(0, 7),
-      mo = orders.filter(o => (o.date || '').startsWith(month)),
-      spent = mo.reduce(
-        (s, o) =>
-          s + Math.max(0, Number(o.productTotal ?? Number(o.total || 0) - Number(o.deliveryFee || 0))),
-        0,
-      ),
-      rules = ensureRewardRuleIds(),
-      claimed = read('claimedRewards', []).filter(x => x.customerId === c.id);
-    return rules
-      .map((r, i) => ({
-        r,
-        i,
-        ruleId: r.id,
-        ok:
-          r.type === 'Consumo mensual'
-            ? spent >= Number(r.target)
-            : r.type === 'Número de visitas'
-              ? mo.length >= Number(r.target)
-              : false,
-        progress: r.type === 'Consumo mensual' ? spent : Number(mo.length),
-      }))
-      .filter(rule => rule.ok && !claimed.some(claim => rId(claim, rules) === rule.ruleId));
-  }
-  function rId(claim, rules) {
-    return claim.ruleId || rules[Number(claim.ruleIndex)]?.id || 'legacy-' + claim.ruleIndex;
-  }
   function downloadCSV(filename, headers, rows) {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
     const csv = '\ufeff' + [headers, ...rows].map(r => r.map(q).join(';')).join('\r\n');
@@ -130,62 +101,6 @@
         ? `Consumo entregado del mes: ${money(spend)} · objetivo de referencia: ${money(r.target)}.`
         : 'Configura una regla de consumo mensual para mostrar el avance.',
     );
-  }
-  function customerActions() {
-    const rows = $$('#customerRows tr');
-    rows.forEach(tr => {
-      const name = tr.querySelector('td b')?.textContent;
-      const c = getCustomers().find(x => x.name === name);
-      if (!c || tr.dataset.v5) return;
-      tr.dataset.v5 = '1';
-      const cell = tr.lastElementChild;
-      if (!cell) return;
-      const detail = document.createElement('button');
-      detail.className = 'small-btn';
-      detail.textContent = 'Detalle / Rewards';
-      detail.onclick = () => {
-        const os = getOrders().filter(o => o.customerId === c.id && o.state !== 'cancelled'),
-          mo = os.filter(o => (o.date || '').startsWith(today().slice(0, 7))),
-          spent = mo.reduce(
-            (s, o) => s + Number(o.productTotal ?? o.total ?? 0) - Number(o.deliveryFee || 0),
-            0,
-          ),
-          earned = rewardStatus(c),
-          rules = read('rules', []);
-        const content = `<div class="customer-reward-summary"><div><small>Consumo del mes</small><strong>${money(spent)}</strong></div><div><small>Visitas del mes</small><strong>${mo.length}</strong></div></div><h4>Promociones disponibles</h4>${earned.map(x => `<div class="reward-earned"><b>Premio pendiente: ${esc(x.r.prize || 'Recompensa')}</b><small>${esc(x.r.type)} · objetivo ${x.r.target}</small><button class="small-btn" data-claim="${x.i}">Marcar como entregado</button></div>`).join('') || '<p class="demo-note">Aún no tiene premios pendientes. Revisa su avance frente a las reglas activas.</p>'}<h4>Avance de reglas</h4>${rules.map(r => `<div class="expense-line"><span>${esc(r.prize)} · ${esc(r.type)}</span><b>${r.type === 'Consumo mensual' ? money(spent) : mo.length + ' visitas'} / ${r.type === 'Consumo mensual' ? money(r.target) : r.target}</b></div>`).join('') || '<p class="demo-note">No hay reglas de Rewards configuradas.</p>'}<h4>Historial reciente</h4>${
-          os
-            .slice(-8)
-            .reverse()
-            .map(
-              o =>
-                `<div class="history-row"><b>#${o.id} · ${esc(o.date || '')}</b><span>${(o.items || []).map(i => `${i.qty}× ${esc(i.name)}`).join(', ')}</span><strong>${money(Number(o.productTotal ?? o.total) - Number(o.deliveryFee || 0))}</strong></div>`,
-            )
-            .join('') || '<p class="demo-note">Sin pedidos registrados.</p>'
-        }<div class="customer-modal-actions"><button class="primary-btn" id="waReward">Preparar WhatsApp</button></div>`;
-        open('Cliente · ' + c.name, content, () => close(), false);
-        $('.modal [data-claim]')?.addEventListener('click', e => {
-          let idx = Number(e.target.dataset.claim),
-            arr = read('claimedRewards', []),
-            rulesNow = ensureRewardRuleIds();
-          arr.push({ customerId: c.id, ruleId: rulesNow[idx]?.id, ruleIndex: idx, date: today() });
-          write('claimedRewards', arr);
-          notify('Premio marcado como entregado.');
-          close();
-          customerActions();
-        });
-        $('#waReward')?.addEventListener('click', () => {
-          if (!c.phone) {
-            notify('Registra un teléfono para preparar el mensaje.');
-            return;
-          }
-          let msg = `¡Hola ${c.name}! ☕ En VIVA CAFÉ tienes una recompensa pendiente. Te esperamos para disfrutarla.`;
-          let phone = c.phone.replace(/\D/g, '');
-          if (phone.length === 9) phone = '51' + phone;
-          window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
-        });
-      };
-      cell.append(detail);
-    });
   }
   // Pedido: creación y edición de pedidos activos desde el mismo panel.
   function newOrderWide(orderId = null) {
@@ -597,62 +512,6 @@
     b.textContent = '＋ Registrar compra';
     b.onclick = movementFormV5;
   }
-  // Pedidos: cancelación y desaparición visual 30 s después de marcar entregado.
-  function refreshOrders() {
-    let root = $('#orders'),
-      kan = root?.querySelector('.kanban');
-    if (!kan) return;
-    let all = getOrders(),
-      now = Date.now(),
-      visible = all.filter(
-        o => !(o.state === 'delivered' && o.deliveredAt && now - Number(o.deliveredAt) >= 30000),
-      );
-    let cols = [
-      ['received', 'Pedido agendado'],
-      ['preparing', 'En preparación'],
-      ['ready', 'Listos para recoger'],
-      ['delivered', 'Entregados'],
-      ['cancelled', 'Cancelados'],
-    ];
-    kan.classList.add('v5-kanban');
-    kan.innerHTML = cols
-      .map(
-        ([st, label]) =>
-          `<div class="kanban-col"><div class="kanban-head"><span>${label}</span><b>${visible.filter(o => o.state === st).length}</b></div>${
-            visible
-              .filter(o => o.state === st)
-              .map(
-                o =>
-                  `<article class="ticket ${st === 'ready' ? 'ready-ticket' : ''} ${st === 'cancelled' ? 'cancelled-ticket' : ''}"><small>#${o.id} · ${esc(o.date || '')} ${esc(o.time || '')}</small><h4>${esc(o.customerName || 'Cliente ocasional')}</h4>${(o.items || []).map(i => `<p>${i.qty} × ${esc(i.name)}</p>`).join('')}<div class="ticket-foot"><b>${money(o.total)}</b><div class="ticket-actions">${st === 'received' ? `<button class="small-btn" data-order-next="preparing" data-id="${o.id}">Preparar</button>` : st === 'preparing' ? `<button class="small-btn ready-action" data-order-next="ready" data-id="${o.id}">Listo para recoger</button>` : st === 'ready' ? `<button class="small-btn dark" data-order-next="delivered" data-id="${o.id}">Entregado</button>` : st === 'delivered' ? '<span class="pill ready">Entregado</span>' : '<span class="pill neutral-pill">Cancelado</span>'}${!['delivered', 'cancelled'].includes(st) ? `<button class="small-btn danger" data-order-next="cancelled" data-id="${o.id}">Cancelar</button>` : ''}</div></div></article>`,
-              )
-              .join('') || '<p class="empty-state">Sin pedidos en esta etapa.</p>'
-          }</div>`,
-      )
-      .join('');
-    kan.querySelectorAll('[data-order-next]').forEach(
-      b =>
-        (b.onclick = () => {
-          let a = getOrders(),
-            o = a.find(x => String(x.id) === b.dataset.id);
-          if (!o) return;
-          o.state = b.dataset.orderNext;
-          if (o.state === 'delivered') o.deliveredAt = Date.now();
-          if (o.state === 'cancelled') o.cancelledAt = Date.now();
-          write('orders', a);
-          refreshOrders();
-          notify(
-            o.state === 'cancelled'
-              ? 'Pedido cancelado; no se contabiliza como ingreso.'
-              : 'Estado del pedido actualizado.',
-          );
-          if (o.state === 'delivered') setTimeout(refreshOrders, 30100);
-        }),
-    );
-    localStorage.setItem(
-      'viva_display_orders',
-      JSON.stringify(visible.filter(o => ['received', 'preparing', 'ready'].includes(o.state))),
-    );
-  }
   // Alertas centralizadas para stock y pagos recurrentes; marcar pago resuelve la alerta del periodo.
   function addAlertCenter() {
     if ($('#alertsNav')) return;
@@ -681,6 +540,7 @@
   }
   function dateDue(day, monthOffset = 0) {
     let d = new Date();
+    d.setHours(0, 0, 0, 0);
     d.setDate(1);
     d.setMonth(d.getMonth() + monthOffset);
     let last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -720,12 +580,22 @@
           level: 'warning',
         });
     });
-    read('expenses', []).forEach(x => {
+    // Compromisos programados (Personal y gastos) y gastos recurrentes antiguos.
+    const recordedExpenses = read('expenses', []);
+    [...read('expenseTemplates', []).filter(t => t.active !== false), ...recordedExpenses].forEach(x => {
       if (!x.day || !['Mensual', 'Quincenal', 'Semanal'].includes(x.frequency)) return;
       let due = dateDue(x.day),
+        dueDay = due.toLocaleDateString('en-CA'),
         diff = Math.round((due - todayDate) / 86400000),
-        key = `${x.id}-${due.toISOString().slice(0, 10)}`,
-        paid = read('paidExpenses', []).includes(key);
+        key = `${x.id}-${dueDay}`,
+        paid =
+          read('paidExpenses', []).includes(key) ||
+          recordedExpenses.some(
+            e =>
+              e.templateId != null &&
+              String(e.templateId) === String(x.id) &&
+              String(e.date || '').slice(0, 7) === dueDay.slice(0, 7),
+          );
       if (paid) return;
       if (diff <= 7)
         alerts.push({

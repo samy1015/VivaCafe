@@ -162,7 +162,7 @@ function addCustomerForm(prefill = {}) {
         phone: box.querySelector('#fPhone').value.trim(),
         email: box.querySelector('#fEmail').value.trim(),
         consent: box.querySelector('#fConsent').checked,
-        created: new Date().toISOString().slice(0, 10),
+        created: new Date().toLocaleDateString('en-CA'),
       };
       customers.push(c);
       write('customers', customers);
@@ -193,7 +193,7 @@ function addOrderForm() {
           phone: box.querySelector('#oPhone').value.trim(),
           email: box.querySelector('#oEmail').value.trim(),
           consent: box.querySelector('#oConsent').checked,
-          created: new Date().toISOString().slice(0, 10),
+          created: new Date().toLocaleDateString('en-CA'),
         };
         customers = read('customers', customers);
         customers.push(c);
@@ -222,7 +222,7 @@ function addOrderForm() {
         items,
         total,
         state: box.querySelector('#oState').value,
-        date: new Date().toISOString().slice(0, 10),
+        date: new Date().toLocaleDateString('en-CA'),
         time: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
       });
       write('orders', orders);

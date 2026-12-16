@@ -184,7 +184,7 @@
             phone: b.querySelector('#qcPhone').value.trim(),
             email: b.querySelector('#qcEmail').value.trim(),
             consent: b.querySelector('#qcConsent').checked,
-            created: new Date().toISOString().slice(0, 10),
+            created: new Date().toLocaleDateString('en-CA'),
           };
           customers = read('customers', []);
           customers.push(c);
@@ -209,7 +209,7 @@
           deliveryFee,
           mode: b.querySelector('#orderMode').value,
           state: b.querySelector('#orderState').value,
-          date: new Date().toISOString().slice(0, 10),
+          date: new Date().toLocaleDateString('en-CA'),
           time: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
         });
         write('orders', arr);
@@ -311,7 +311,7 @@
       os = read('orders', []),
       tb = $('#customerRows');
     if (!tb) return;
-    const month = new Date().toISOString().slice(0, 7);
+    const month = new Date().toLocaleDateString('en-CA').slice(0, 7);
     tb.innerHTML =
       cs
         .map(c => {
@@ -416,7 +416,7 @@
     let ins = read('ingredients', []);
     modal(
       'Registrar compra de insumo',
-      `<label>Insumo<select id="iSelect"><option value="">Selecciona un insumo</option>${ins.map(i => `<option>${esc(i.name)}</option>`).join('')}</select></label><label>O registrar nuevo insumo<input id="iNew" placeholder="Ej. Café en grano"></label><label>Cantidad comprada<input id="iQty" type="number" min="0.01" step="0.01"></label><label>Unidad<input id="iUnit" placeholder="kg, g, litros, unidades"></label><label>Costo total (S/)<input id="iCost" type="number" min="0" step="0.01"></label><label>Fecha<input id="iDate" type="date" value="${new Date().toISOString().slice(0, 10)}"></label>`,
+      `<label>Insumo<select id="iSelect"><option value="">Selecciona un insumo</option>${ins.map(i => `<option>${esc(i.name)}</option>`).join('')}</select></label><label>O registrar nuevo insumo<input id="iNew" placeholder="Ej. Café en grano"></label><label>Cantidad comprada<input id="iQty" type="number" min="0.01" step="0.01"></label><label>Unidad<input id="iUnit" placeholder="kg, g, litros, unidades"></label><label>Costo total (S/)<input id="iCost" type="number" min="0" step="0.01"></label><label>Fecha<input id="iDate" type="date" value="${new Date().toLocaleDateString('en-CA')}"></label>`,
       b => {
         let name = b.querySelector('#iNew').value.trim() || b.querySelector('#iSelect').value,
           qty = Number(b.querySelector('#iQty').value);
@@ -467,7 +467,7 @@
             amount,
             frequency: b.querySelector('#exFreq').value,
             day: Number(b.querySelector('#exDay').value) || null,
-            date: new Date().toISOString().slice(0, 10),
+            date: new Date().toLocaleDateString('en-CA'),
           });
           write('expenses', a);
           closeModal();
@@ -539,13 +539,13 @@
   $('#dashApply')?.addEventListener('click', () => applyPeriod('dash'));
   $('#reportApply')?.addEventListener('click', () => applyPeriod('report'));
   $('#dashToday')?.addEventListener('click', () => {
-    let d = new Date().toISOString().slice(0, 10);
+    let d = new Date().toLocaleDateString('en-CA');
     $('#dashFrom').value = d;
     $('#dashTo').value = d;
     applyPeriod('dash');
   });
   $('#reportToday')?.addEventListener('click', () => {
-    let d = new Date().toISOString().slice(0, 10);
+    let d = new Date().toLocaleDateString('en-CA');
     $('#reportFrom').value = d;
     $('#reportTo').value = d;
     applyPeriod('report');
@@ -565,7 +565,7 @@
   renderMenu();
   renderRules();
   window.renderCustomers?.();
-  let today = new Date().toISOString().slice(0, 10);
+  let today = new Date().toLocaleDateString('en-CA');
   if ($('#dashFrom')) {
     $('#dashFrom').value = today;
     $('#dashTo').value = today;

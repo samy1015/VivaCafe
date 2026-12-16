@@ -23,7 +23,7 @@
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
-  const notify = m => window.notify?.(m) || alert(m);
+  const notify = m => (window.notify ? window.notify(m) : alert(m));
   const open = (title, html, label, handler) => window.openForm(title, html, label, handler);
   const close = () => window.closeModal?.();
   const modalBox = () => $('#modal .modal');
