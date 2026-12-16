@@ -644,7 +644,7 @@
               if (p.category === old) p.category = n.trim();
             });
             write('productsV3', ps);
-            location.reload();
+            window.VivaDB ? window.VivaDB.saveThenReload() : location.reload();
           }
         }),
     );
@@ -661,7 +661,7 @@
           if (confirm('¿Eliminar la categoría ' + name + '?')) {
             a.splice(i, 1);
             write('categoriesV3', a);
-            location.reload();
+            window.VivaDB ? window.VivaDB.saveThenReload() : location.reload();
           }
         }),
     );

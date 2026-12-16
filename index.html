@@ -676,13 +676,15 @@
         <button class="primary-btn" id="modalOk">Entendido</button>
       </div>
     </div>
-    <script src="js/app.js"></script>
-    <script src="js/v3.js"></script>
-    <script src="js/v4.js"></script>
-    <script src="js/v5.js"></script>
-    <script src="js/v6.js"></script>
-    <script src="js/v8.js"></script>
-    <script src="js/v9.js"></script>
-    <script src="js/v21.js"></script>
+    <!-- js/config.js (no se sube a git) conecta con Supabase; db.js carga los datos y luego estos scripts en orden. -->
+    <script
+      src="js/config.js"
+      onerror="console.info('VIVA CAFÉ: sin js/config.js, los datos quedan solo en este navegador.')"
+    ></script>
+    <script
+      src="js/db.js"
+      data-badge="1"
+      data-scripts="js/app.js js/v3.js js/v4.js js/v5.js js/v6.js js/v8.js js/v9.js js/v21.js"
+    ></script>
   </body>
 </html>
