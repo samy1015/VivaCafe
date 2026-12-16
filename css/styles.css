@@ -3812,12 +3812,15 @@ body {
 
 /* ===== Imágenes de productos: siempre centradas; recuadro si la foto no carga ===== */
 .product-card img {
+  height: auto;
+  aspect-ratio: 4 / 3; /* muestra la foto más completa en lugar de una franja recortada */
+  object-fit: cover;
   object-position: center;
 }
 .product-img-missing {
   display: grid;
   place-items: center;
-  height: 160px;
+  aspect-ratio: 4 / 3;
   padding: 0 16px;
   background: linear-gradient(135deg, #f3e9dd, #eadbc8);
   color: #8a6a4d;
