@@ -30,7 +30,7 @@
       category: 'Waffles & crepes',
       price: 20,
       desc: 'Recién horneados con fruta y topping.',
-      image: 'https://images.unsplash.com/photo-1568051243858-533a6078096e?w=600&q=85',
+      image: 'https://images.unsplash.com/photo-1562376552-0d160a2f238d?w=600&q=85',
       active: true,
     },
     {
@@ -53,6 +53,13 @@
     },
   ]);
   if (!localStorage.getItem('viva_productsV3')) write('productsV3', products);
+  // La foto original de Waffles ya no existe en Unsplash: reemplazarla en los datos guardados.
+  if (products.some(p => String(p.image || '').includes('photo-1568051243858-533a6078096e'))) {
+    products = products.map(p =>
+      String(p.image || '').includes('photo-1568051243858-533a6078096e') ? { ...p, image: 'https://images.unsplash.com/photo-1562376552-0d160a2f238d?w=600&q=85' } : p,
+    );
+    write('productsV3', products);
+  }
   let categories = read('categoriesV3', ['Cafés', 'Waffles & crepes', 'Frappés', 'Sándwiches', 'Postres']);
   if (!localStorage.getItem('viva_categoriesV3')) write('categoriesV3', categories);
   let rules = read('rules', []),
@@ -90,7 +97,7 @@
       list
         .map(
           p =>
-            `<article class="product-card"><img src="${esc(p.image || 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=600&q=80')}" alt="${esc(p.name)}"><div><small>${esc(p.category)}</small><h4>${esc(p.name)}</h4><p>${esc(p.desc || '')}</p><b>${money(p.price)}</b><div class="product-actions"><button class="small-btn" data-edit="${p.id}">Editar</button><button class="small-btn danger" data-del="${p.id}">Eliminar</button></div></div></article>`,
+            `<article class="product-card"><img src="${esc(p.image || 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=600&q=80')}" alt="${esc(p.name)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'product-img-missing',textContent:this.alt}))"><div><small>${esc(p.category)}</small><h4>${esc(p.name)}</h4><p>${esc(p.desc || '')}</p><b>${money(p.price)}</b><div class="product-actions"><button class="small-btn" data-edit="${p.id}">Editar</button><button class="small-btn danger" data-del="${p.id}">Eliminar</button></div></div></article>`,
         )
         .join('') || '<p class="demo-note">No hay productos que coincidan con la búsqueda.</p>';
     grid
