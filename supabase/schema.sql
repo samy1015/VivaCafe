@@ -28,6 +28,10 @@ for each row execute function public.viva_store_touch();
 -- IMPORTANTE: cualquiera que tenga la URL y la clave anon puede leer y modificar estos datos.
 -- Para un uso real con datos de clientes, agrega inicio de sesión (Supabase Auth) y
 -- cambia estas políticas para permitir solo a usuarios autenticados.
+-- Permiso explícito para la Data API (necesario si el proyecto no concede acceso automático a tablas nuevas).
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.viva_store to anon, authenticated;
+
 alter table public.viva_store enable row level security;
 
 drop policy if exists "viva_store acceso app" on public.viva_store;

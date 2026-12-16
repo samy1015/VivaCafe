@@ -38,7 +38,8 @@
       ...options,
       headers: {
         apikey: cfg.anonKey,
-        Authorization: `Bearer ${cfg.anonKey}`,
+        // Las claves antiguas (anon, JWT "eyJ…") también van como Bearer; las nuevas (sb_publishable_…) no.
+        ...(String(cfg.anonKey).startsWith('eyJ') ? { Authorization: `Bearer ${cfg.anonKey}` } : {}),
         'Content-Type': 'application/json',
         ...(options.headers || {}),
       },
