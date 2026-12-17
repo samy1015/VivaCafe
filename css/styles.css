@@ -3851,3 +3851,7 @@ body {
 .order-product small,
 .cart-row span b { text-transform: uppercase; }
 .order-category summary span { text-transform: none; }
+
+/* ===== Campos que solo aparecen según una opción (ej. costo de delivery) =====
+   ".modal-fields label { display: block }" es más específica y los mostraba siempre. */
+.modal-fields .hidden-fields:not(.visible) { display: none; }
