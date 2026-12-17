@@ -1,33 +1,40 @@
-/* VIVA CAFÉ — sincronización con Supabase.
+/* VIVA CAFÉ — datos guardados solo en Supabase.
  *
- * La aplicación sigue leyendo y escribiendo en localStorage (claves "viva_*").
- * Este archivo:
- *   1. Al abrir la página descarga los datos de Supabase a localStorage y recién
- *      entonces carga los scripts de la app (data-scripts), en orden.
- *   2. Intercepta cada localStorage.setItem/removeItem de una clave "viva_*" y lo
- *      envía a Supabase (tabla viva_store: una fila por clave).
+ * La app usa localStorage.getItem/setItem/removeItem con claves "viva_*". Este archivo
+ * intercepta esas llamadas: los datos viven en memoria mientras la página está abierta
+ * y se guardan en Supabase (tabla viva_store: una fila por clave). Nada de la app se
+ * guarda en el navegador.
+ *
+ *   1. Al abrir la página descarga los datos de Supabase y recién entonces carga los
+ *      scripts de la app (data-scripts), en orden. Sin conexión, la app no arranca:
+ *      muestra un aviso con un botón para reintentar.
+ *   2. Cada cambio se envía a Supabase en menos de un segundo. Si falla, se reintenta
+ *      y, al intentar cerrar la página con cambios sin guardar, el navegador avisa.
  *   3. Cada pocos segundos trae los cambios hechos desde otros equipos y avisa a la
  *      app con un evento "storage", igual que si vinieran de otra pestaña.
  *
- * Sin js/config.js, o sin conexión, la app funciona como antes con la copia local
- * y reintenta enviar los cambios pendientes cuando vuelve la conexión.
+ * Una sola vez: si este navegador tenía datos de versiones anteriores, se suben a
+ * Supabase (solo si la base está vacía) y luego se borran del navegador.
  */
 (() => {
   'use strict';
   const PREFIX = 'viva_';
-  const PENDING_KEY = 'vivadb_pending'; // claves con cambios aún no enviados (sobrevive a recargas)
+  const OLD_PENDING_KEY = 'vivadb_pending'; // de la versión anterior (con copia local)
   const TABLE = 'viva_store';
   const POLL_MS = 3000;
-  const LOAD_TIMEOUT_MS = 8000;
+  const LOAD_TIMEOUT_MS = 10000;
   const cfg = window.VIVA_DB_CONFIG || {};
   const enabled = Boolean(cfg.url && cfg.anonKey);
   const self = document.currentScript;
+  const isMainApp = Boolean(self?.dataset.badge);
   const appScripts = (self?.dataset.scripts || '').split(/\s+/).filter(Boolean);
 
   const store = window.localStorage;
+  const rawGet = Storage.prototype.getItem;
   const rawSet = Storage.prototype.setItem;
   const rawRemove = Storage.prototype.removeItem;
-  const pending = new Map(); // clave → valor (string) o null para borrar
+  const data = new Map(); // clave → valor (string): los datos de la app, solo en memoria
+  const pending = new Map(); // clave → valor (string) o null para borrar, aún sin enviar
   let lastSeen = null; // updated_at más reciente recibido del servidor
   let online = false;
   let flushing = false;
@@ -49,11 +56,34 @@
       return text ? JSON.parse(text) : null;
     });
 
+  // ---------- localStorage → memoria + Supabase (solo claves "viva_*") ----------
+  Storage.prototype.getItem = function (key) {
+    if (isVivaKey(this, key)) return data.has(key) ? data.get(key) : null;
+    return rawGet.call(this, key);
+  };
+  Storage.prototype.setItem = function (key, value) {
+    if (isVivaKey(this, key)) {
+      const text = String(value);
+      if (data.get(key) === text) return; // sin cambios: no se envía nada
+      data.set(key, text);
+      queue(key, text);
+      return;
+    }
+    return rawSet.call(this, key, value);
+  };
+  Storage.prototype.removeItem = function (key) {
+    if (isVivaKey(this, key)) {
+      if (data.delete(key)) queue(key, null);
+      return;
+    }
+    return rawRemove.call(this, key);
+  };
+
   // ---------- Indicador de estado ----------
   let badge;
   function setStatus(state, detail = '') {
     online = state === 'ok';
-    if (!self?.dataset.badge) return;
+    if (!isMainApp) return;
     if (!badge) {
       badge = document.createElement('div');
       badge.id = 'vivaSyncBadge';
@@ -62,10 +92,9 @@
       (document.body || document.documentElement).append(badge);
     }
     const look = {
-      ok: ['#eaf0e5', '#56704a', '● Datos sincronizados'],
+      ok: ['#eaf0e5', '#56704a', '● Datos guardados'],
       saving: ['#f5ecdf', '#8a6a44', '● Guardando…'],
-      offline: ['#f6e4df', '#985444', '● Sin conexión con la base de datos'],
-      local: ['#f2eadf', '#89694d', '● Solo en este navegador'],
+      offline: ['#f6e4df', '#985444', '● Sin conexión: los cambios aún no se guardan'],
     }[state];
     badge.style.background = look[0];
     badge.style.color = look[1];
@@ -73,28 +102,26 @@
     badge.title = detail;
   }
 
-  // ---------- Envío de cambios locales ----------
-  function rememberPending() {
-    if (pending.size) rawSet.call(store, PENDING_KEY, JSON.stringify([...pending.keys()]));
-    else rawRemove.call(store, PENDING_KEY);
+  // Pantalla que bloquea la app cuando no hay base de datos a la cual conectarse.
+  function showBlocker(title, text, retry) {
+    if (!isMainApp) return;
+    const box = document.createElement('div');
+    box.id = 'vivaDbBlocker';
+    box.style.cssText =
+      'position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:24px;background:#f7f1ea;font-family:"DM Sans",sans-serif;color:#594332;text-align:center';
+    box.innerHTML = `<div style="max-width:440px"><h2 style="font:600 26px 'Playfair Display',serif;margin:0 0 10px">${title}</h2><p style="margin:0 0 18px;color:#8a7461;font-size:14px;line-height:1.5">${text}</p>${retry ? '<button type="button" style="border:0;border-radius:8px;padding:11px 20px;background:#5b3f2b;color:#fff;font:600 13px \'DM Sans\',sans-serif;cursor:pointer">Reintentar</button>' : ''}</div>`;
+    box.querySelector('button')?.addEventListener('click', () => location.reload());
+    document.body.append(box);
   }
-  function restorePending() {
-    let keys = [];
-    try {
-      keys = JSON.parse(store.getItem(PENDING_KEY) || '[]');
-    } catch {}
-    keys.forEach(key => {
-      if (typeof key === 'string' && key.startsWith(PREFIX)) pending.set(key, store.getItem(key));
-    });
-  }
+
+  // ---------- Envío de cambios ----------
   function queue(key, value) {
     pending.set(key, value);
-    rememberPending();
     setStatus('saving');
     clearTimeout(queue.timer);
     queue.timer = setTimeout(flush, 250);
   }
-  async function flush() {
+  async function flush({ keepalive = false } = {}) {
     if (!enabled || flushing || !pending.size) return;
     flushing = true;
     const batch = new Map(pending);
@@ -105,16 +132,16 @@
       if (upserts.length)
         await api(`${TABLE}?on_conflict=key`, {
           method: 'POST',
+          keepalive,
           headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
           body: JSON.stringify(upserts.map(key => ({ key, value: parse(batch.get(key)) }))),
         });
       for (const key of deletes)
-        await api(`${TABLE}?key=eq.${encodeURIComponent(key)}`, { method: 'DELETE' });
+        await api(`${TABLE}?key=eq.${encodeURIComponent(key)}`, { method: 'DELETE', keepalive });
       // Solo se descartan los valores enviados que no cambiaron mientras tanto.
       batch.forEach((value, key) => {
         if (pending.get(key) === value) pending.delete(key);
       });
-      rememberPending();
       setStatus(pending.size ? 'saving' : 'ok');
     } catch (err) {
       setStatus('offline', String(err.message || err));
@@ -133,24 +160,12 @@
   const serialize = value => (typeof value === 'string' ? value : JSON.stringify(value));
 
   if (enabled) {
-    Storage.prototype.setItem = function (key, value) {
-      if (isVivaKey(this, key)) {
-        const text = String(value);
-        // Sin cambios: no se envía nada (evita ecos infinitos entre equipos).
-        if (store.getItem(key) === text && !pending.has(key)) return;
-        rawSet.call(this, key, text);
-        queue(key, text);
-        return;
-      }
-      return rawSet.call(this, key, value);
-    };
-    Storage.prototype.removeItem = function (key) {
-      if (isVivaKey(this, key) && store.getItem(key) !== null) queue(key, null);
-      return rawRemove.call(this, key);
-    };
-    // Último intento de envío al cerrar; lo que no alcance se envía al volver a abrir.
-    window.addEventListener('pagehide', () => {
-      if (pending.size) flush();
+    // Cambios sin guardar: último intento al cerrar y aviso del navegador.
+    window.addEventListener('beforeunload', e => {
+      if (!pending.size) return;
+      flush({ keepalive: true });
+      e.preventDefault();
+      e.returnValue = '';
     });
   }
 
@@ -161,9 +176,9 @@
       if (row.updated_at && (!lastSeen || row.updated_at > lastSeen)) lastSeen = row.updated_at;
       if (pending.has(row.key)) return; // el cambio local más reciente tiene prioridad
       const text = serialize(row.value),
-        old = store.getItem(row.key);
+        old = data.has(row.key) ? data.get(row.key) : null;
       if (old === text) return;
-      rawSet.call(store, row.key, text);
+      data.set(row.key, text);
       changed.push({ key: row.key, old, text });
     });
     return changed;
@@ -187,31 +202,50 @@
     }
   }
 
+  // ---------- Datos que quedaron en el navegador (versiones anteriores) ----------
+  function oldLocalData() {
+    const old = new Map();
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key && key.startsWith(PREFIX)) old.set(key, rawGet.call(store, key));
+    }
+    let unsent = [];
+    try {
+      unsent = JSON.parse(rawGet.call(store, OLD_PENDING_KEY) || '[]');
+    } catch {}
+    return { old, unsent: new Set(unsent) };
+  }
+  function clearOldLocalData(keys) {
+    keys.forEach(key => rawRemove.call(store, key));
+    rawRemove.call(store, OLD_PENDING_KEY);
+  }
+
   // ---------- Arranque ----------
   async function initialLoad() {
     const timeout = new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Tiempo de espera agotado')), LOAD_TIMEOUT_MS),
     );
     const rows = await Promise.race([api(`${TABLE}?select=key,value,updated_at`), timeout]);
+    const { old, unsent } = oldLocalData();
     if (!rows.length) {
-      // Base de datos vacía: subir lo que ya existe en este navegador (primera vez).
-      for (let i = 0; i < store.length; i++) {
-        const key = store.key(i);
-        if (key && key.startsWith(PREFIX)) pending.set(key, store.getItem(key));
-      }
-      await flush();
-      return;
+      // Base vacía: subir lo que este navegador tenía guardado (una sola vez).
+      old.forEach((value, key) => {
+        data.set(key, value);
+        pending.set(key, value);
+      });
+    } else {
+      // Cambios de la versión anterior que no alcanzaron a enviarse.
+      unsent.forEach(key => {
+        if (old.has(key)) {
+          data.set(key, old.get(key));
+          pending.set(key, old.get(key));
+        }
+      });
+      announce(applyRemote(rows)); // la pantalla de clientes se dibuja apenas llegan los datos
     }
-    // La base de datos es la fuente de verdad: quitar datos locales que ya no existen en ella.
-    // Se conservan los cambios locales que no alcanzaron a enviarse (por ejemplo, sin conexión).
-    const remoteKeys = new Set(rows.map(r => r.key));
-    for (let i = store.length - 1; i >= 0; i--) {
-      const key = store.key(i);
-      if (key && key.startsWith(PREFIX) && !remoteKeys.has(key) && !pending.has(key))
-        rawRemove.call(store, key);
-    }
-    applyRemote(rows);
     if (pending.size) await flush();
+    // Se borra del navegador solo cuando todo quedó guardado en Supabase.
+    if (!pending.size) clearOldLocalData(old.keys());
   }
   function loadAppScripts() {
     appScripts.forEach(src => {
@@ -223,17 +257,26 @@
   }
   async function start() {
     if (!enabled) {
-      setStatus('local', 'Crea js/config.js para conectar con Supabase.');
-      loadAppScripts();
+      console.warn('VIVA CAFÉ: falta js/config.js; no hay base de datos para guardar los datos.');
+      showBlocker(
+        'Falta conectar la base de datos',
+        'No se encontró el archivo js/config.js con la dirección y la clave de Supabase. Sin él no se pueden cargar ni guardar los datos.',
+        false,
+      );
       return;
     }
-    restorePending();
     try {
       await initialLoad();
       setStatus(pending.size ? 'saving' : 'ok');
     } catch (err) {
-      console.warn('VIVA CAFÉ: no se pudo cargar la base de datos; se usa la copia local.', err);
-      setStatus('offline', String(err.message || err));
+      console.warn('VIVA CAFÉ: no se pudo cargar la base de datos.', err);
+      showBlocker(
+        'No se pudo conectar con la base de datos',
+        'Revisa la conexión a internet e inténtalo de nuevo. Los datos están guardados en Supabase y no se perdieron.',
+        true,
+      );
+      if (!isMainApp) setInterval(poll, POLL_MS); // la pantalla de clientes sigue intentando
+      return;
     }
     loadAppScripts();
     setInterval(poll, POLL_MS);
@@ -242,11 +285,15 @@
   // Espera a que los cambios lleguen a Supabase antes de recargar la página.
   async function saveThenReload() {
     clearTimeout(queue.timer);
-    for (let i = 0; i < 10 && pending.size; i++) {
+    for (let i = 0; i < 20 && pending.size; i++) {
       await flush();
-      if (pending.size) await new Promise(r => setTimeout(r, 300));
+      if (pending.size) await new Promise(r => setTimeout(r, 500));
     }
-    // Si no hubo conexión, los cambios quedan guardados como pendientes y se envían al recargar.
+    if (
+      pending.size &&
+      !confirm('No se pudieron guardar los cambios en la base de datos. ¿Recargar de todos modos?')
+    )
+      return;
     location.reload();
   }
   window.VivaDB = { enabled, flush, poll, saveThenReload, pendingCount: () => pending.size };
