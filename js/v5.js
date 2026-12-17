@@ -210,7 +210,7 @@
           updatedAt: Date.now(),
         };
       } else {
-        let id = orders.reduce((m, o) => Math.max(m, Number(o.id) || 0), 28) + 1;
+        let id = orders.reduce((m, o) => Math.max(m, Number(o.id) || 0), 0) + 1;
         orders.push({
           id,
           customerId: cid,

@@ -206,7 +206,7 @@ function addOrderForm() {
       });
       orders = read('orders', []);
       orders.push({
-        id: orders.reduce((m, o) => Math.max(m, o.id), 28) + 1,
+        id: orders.reduce((m, o) => Math.max(m, o.id), 0) + 1,
         customerId,
         customerName,
         items,

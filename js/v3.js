@@ -162,7 +162,7 @@
               ? Number(b.querySelector('#deliveryFee').value || 0)
               : 0;
         let arr = read('orders', []);
-        let id = arr.reduce((m, o) => Math.max(m, Number(o.id) || 0), 28) + 1;
+        let id = arr.reduce((m, o) => Math.max(m, Number(o.id) || 0), 0) + 1;
         arr.push({
           id,
           customerId: cid,
