@@ -3840,3 +3840,7 @@ body {
 
 /* ===== Categorías de la carta siempre en mayúsculas ===== */
 #categoryChips .chip { text-transform: uppercase; }
+
+/* ===== Tarjetas de la carta: nombre del producto y categoría en mayúsculas ===== */
+.product-card h4,
+.product-card small { text-transform: uppercase; }
