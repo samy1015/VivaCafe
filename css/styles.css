@@ -3839,19 +3839,70 @@ body {
 }
 
 /* ===== Categorías de la carta siempre en mayúsculas ===== */
-#categoryChips .chip { text-transform: uppercase; }
+#categoryChips .chip {
+  text-transform: uppercase;
+}
 
 /* ===== Tarjetas de la carta: nombre del producto y categoría en mayúsculas ===== */
 .product-card h4,
-.product-card small { text-transform: uppercase; }
+.product-card small {
+  text-transform: uppercase;
+}
 
 /* ===== Ventana de nuevo pedido: categorías y productos en mayúsculas ===== */
 .order-category summary,
 .order-product b,
 .order-product small,
-.cart-row span b { text-transform: uppercase; }
-.order-category summary span { text-transform: none; }
+.cart-row span b {
+  text-transform: uppercase;
+}
+.order-category summary span {
+  text-transform: none;
+}
 
 /* ===== Campos que solo aparecen según una opción (ej. costo de delivery) =====
    ".modal-fields label { display: block }" es más específica y los mostraba siempre. */
-.modal-fields .hidden-fields:not(.visible) { display: none; }
+.modal-fields .hidden-fields:not(.visible) {
+  display: none;
+}
+
+/* ===== Menú lateral: se desplaza si no entra en la pantalla ===== */
+.sidebar {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sidebar > * {
+  flex-shrink: 0;
+}
+
+/* ===== Indicador de guardado (abajo del menú lateral) ===== */
+#vivaSyncBadge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  font:
+    600 11px 'DM Sans',
+    sans-serif;
+  line-height: 1.35;
+  pointer-events: none;
+}
+#vivaSyncBadge.floating {
+  position: fixed;
+  left: 14px;
+  bottom: 12px;
+  z-index: 9999;
+  margin: 0;
+  box-shadow: 0 2px 8px rgba(60, 40, 25, 0.12);
+}
+@media (max-width: 760px) {
+  #vivaSyncBadge {
+    justify-content: center;
+    padding: 6px 0;
+  }
+  #vivaSyncBadge .sync-text {
+    display: none;
+  }
+}

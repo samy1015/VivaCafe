@@ -87,19 +87,24 @@
     if (!badge) {
       badge = document.createElement('div');
       badge.id = 'vivaSyncBadge';
-      badge.style.cssText =
-        'position:fixed;left:14px;bottom:12px;z-index:9999;padding:5px 11px;border-radius:999px;font:600 11px "DM Sans",sans-serif;box-shadow:0 2px 8px rgba(60,40,25,.12);pointer-events:none';
-      (document.body || document.documentElement).append(badge);
+      badge.innerHTML = '<span class="sync-dot">●</span> <span class="sync-text"></span>';
+      // Dentro del menú lateral (abajo), para no tapar ninguna opción; si no existe, flotante.
+      const spot = document.querySelector('.sidebar-bottom');
+      if (spot) spot.prepend(badge);
+      else {
+        badge.classList.add('floating');
+        (document.body || document.documentElement).append(badge);
+      }
     }
     const look = {
-      ok: ['#eaf0e5', '#56704a', '● Datos guardados'],
-      saving: ['#f5ecdf', '#8a6a44', '● Guardando…'],
-      offline: ['#f6e4df', '#985444', '● Sin conexión: los cambios aún no se guardan'],
+      ok: ['#eaf0e5', '#56704a', 'Datos guardados'],
+      saving: ['#f5ecdf', '#8a6a44', 'Guardando…'],
+      offline: ['#f6e4df', '#985444', 'Sin conexión: los cambios aún no se guardan'],
     }[state];
     badge.style.background = look[0];
     badge.style.color = look[1];
-    badge.textContent = look[2];
-    badge.title = detail;
+    badge.querySelector('.sync-text').textContent = look[2];
+    badge.title = detail || look[2];
   }
 
   // Pantalla que bloquea la app cuando no hay base de datos a la cual conectarse.
