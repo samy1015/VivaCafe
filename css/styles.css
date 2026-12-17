@@ -3837,3 +3837,6 @@ body {
   font-size: 11px;
   color: #9a8877;
 }
+
+/* ===== Categorías de la carta siempre en mayúsculas ===== */
+#categoryChips .chip { text-transform: uppercase; }
