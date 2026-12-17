@@ -3824,6 +3824,16 @@ body {
   padding: 0 16px;
   background: linear-gradient(135deg, #f3e9dd, #eadbc8);
   color: #8a6a4d;
-  font: italic 600 18px 'Playfair Display', serif;
+  font:
+    italic 600 18px 'Playfair Display',
+    serif;
   text-align: center;
+}
+
+/* ===== Vista previa de la foto del producto (ya comprimida) ===== */
+.v7-image-preview small {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #9a8877;
 }

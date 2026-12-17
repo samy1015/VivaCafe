@@ -1721,6 +1721,66 @@
       );
     renderOrderNavBadge();
   }
+  // Recorta al centro en 4:3 (como se ve en el menú), reduce a 640×480 y comprime.
+  // Prueba WebP y baja la calidad hasta quedar por debajo de ~50 KB.
+  function compressProductImage(file, w = 640, h = 480, maxBytes = 50 * 1024) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file),
+        img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const ratio = w / h,
+          sw = Math.min(img.width, img.height * ratio),
+          sh = sw / ratio,
+          scale = Math.min(1, w / sw),
+          canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(sw * scale));
+        canvas.height = Math.max(1, Math.round(sh * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(
+          img,
+          (img.width - sw) / 2,
+          (img.height - sh) / 2,
+          sw,
+          sh,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+        const webp = canvas.toDataURL('image/webp', 0.5).startsWith('data:image/webp'),
+          type = webp ? 'image/webp' : 'image/jpeg';
+        let data = '';
+        for (const q of [0.8, 0.7, 0.6, 0.5, 0.4]) {
+          data = canvas.toDataURL(type, q);
+          if (data.length * 0.75 <= maxBytes) break;
+        }
+        resolve(data);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('imagen inválida'));
+      };
+      img.src = url;
+    });
+  }
+  window.compressProductImage = compressProductImage;
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'v7pFile' || !e.target.files[0]) return;
+    const box = e.target.closest('.modal, body').querySelector('.v7-image-preview');
+    if (!box) return;
+    box.textContent = 'Procesando imagen…';
+    compressProductImage(e.target.files[0])
+      .then(data => {
+        const kb = Math.round((data.length * 0.75) / 1024),
+          orig = Math.round(e.target.files[0].size / 1024);
+        box.innerHTML = `<img src="${data}"><small>Se guardará en ${kb} KB (original: ${orig} KB)</small>`;
+      })
+      .catch(() => (box.textContent = 'No se pudo procesar la imagen seleccionada.'));
+  });
   function productUploadForm(id) {
     const products = read('productsV3', []),
       p = products.find(x => String(x.id) === String(id)) || {};
@@ -1766,23 +1826,9 @@
           };
         if (file) {
           if (!file.type.startsWith('image/')) return notify('Selecciona un archivo de imagen.');
-          let reader = new FileReader();
-          reader.onload = () => {
-            const img = new Image();
-            img.onload = () => {
-              const max = 900,
-                scale = Math.min(1, max / Math.max(img.width, img.height)),
-                canvas = document.createElement('canvas');
-              canvas.width = Math.max(1, Math.round(img.width * scale));
-              canvas.height = Math.max(1, Math.round(img.height * scale));
-              canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-              save(canvas.toDataURL('image/jpeg', 0.78));
-            };
-            img.onerror = () => notify('No se pudo procesar la imagen seleccionada.');
-            img.src = reader.result;
-          };
-          reader.onerror = () => notify('No se pudo leer la imagen.');
-          reader.readAsDataURL(file);
+          compressProductImage(file)
+            .then(save)
+            .catch(() => notify('No se pudo procesar la imagen seleccionada.'));
         } else save(p.image);
       },
       false,
