@@ -902,15 +902,6 @@
     }
     const scheduled = offers.find(x => (x.days || []).includes(name));
     if (scheduled) return scheduled;
-    if (name === 'Jueves') {
-      const p = getProducts().find(x => /club sandwich/i.test(x.name));
-      return {
-        name: 'Jueves de Club Sandwich',
-        description:
-          'El favorito de la casa: un club sandwich preparado al momento, ideal para acompañar con tu bebida preferida.',
-        productId: p?.id,
-      };
-    }
     return offers.find(x => x.days?.length) || null;
   }
   function recommendationsPanel() {
@@ -1782,6 +1773,7 @@
       .catch(() => (box.textContent = 'No se pudo procesar la imagen seleccionada.'));
   });
   function productUploadForm(id) {
+    if (!read('categoriesV3', []).length) return notify('Primero crea una categoría con «+ Categoría».');
     const products = read('productsV3', []),
       p = products.find(x => String(x.id) === String(id)) || {};
     open(

@@ -69,22 +69,12 @@ const esc = s =>
     /[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
-let customers = read('customers', [
-  { id: 1, name: 'María Fernanda', phone: '999 111 222', email: 'maria@email.com', created: '2026-11-01' },
-  { id: 2, name: 'Diego Ramírez', phone: '987 654 321', email: '', created: '2026-11-04' },
-  { id: 3, name: 'Camila Torres', phone: '988 222 333', email: 'camila@email.com', created: '2026-11-15' },
-]);
+let customers = read('customers', []);
 let orders = read('orders', []),
   expenses = read('expenses', []),
   workers = read('workers', []),
   stock = read('stock', []),
   goals = read('goals', []);
-function persistSeed() {
-  if (!localStorage.getItem('viva_customers')) write('customers', customers);
-  if (!localStorage.getItem('viva_orders')) write('orders', orders);
-  if (!localStorage.getItem('viva_expenses')) write('expenses', expenses);
-}
-persistSeed();
 function renderCustomers() {
   customers = read('customers', customers);
   const rows = document.getElementById('customerRows');
@@ -261,7 +251,7 @@ document.getElementById('rewardRules').onclick = () =>
       });
       write('rules', rules);
       closeModal();
-      notify('Regla guardada en este navegador.');
+      notify('Regla guardada.');
     },
   );
 document.getElementById('addStockBtn').onclick = () =>
