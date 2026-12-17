@@ -3844,3 +3844,10 @@ body {
 /* ===== Tarjetas de la carta: nombre del producto y categoría en mayúsculas ===== */
 .product-card h4,
 .product-card small { text-transform: uppercase; }
+
+/* ===== Ventana de nuevo pedido: categorías y productos en mayúsculas ===== */
+.order-category summary,
+.order-product b,
+.order-product small,
+.cart-row span b { text-transform: uppercase; }
+.order-category summary span { text-transform: none; }

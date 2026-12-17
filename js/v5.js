@@ -147,7 +147,7 @@
     const html = `<div class="order-workspace"><section class="order-catalog-pane"><div class="order-search-line"><label>Buscar en toda la carta<input id="v5ProductSearch" placeholder="Escribe el nombre del producto…"></label><span id="v5ProductCount">${products.length} productos</span></div><div id="v5CategoryList">${cats
       .map(
         (cat, i) =>
-          `<details class="order-category" ${i === 0 ? 'open' : ''}><summary>${esc(cat)} <span>${products.filter(p => p.category === cat).length} productos</span></summary><div class="order-category-products">${products
+          `<details class="order-category" ${i === 0 ? 'open' : ''}><summary>${esc(cat)} <span>${((n = products.filter(p => p.category === cat).length) => `${n} ${n === 1 ? 'producto' : 'productos'}`)()}</span></summary><div class="order-category-products">${products
             .filter(p => p.category === cat)
             .map(productCard)
             .join('')}</div></details>`,
