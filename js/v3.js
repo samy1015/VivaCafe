@@ -76,7 +76,7 @@
     const p = products.find(x => x.id === id) || {};
     modal(
       id ? 'Editar producto' : 'Nuevo producto',
-      `<label>Nombre<input id="pName" value="${esc(p.name || '')}"></label><label>Categoría<select id="pCat">${categories.map(c => `<option ${p.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label><label>Precio (S/)<input id="pPrice" type="number" step="0.01" min="0" value="${p.price ?? ''}"></label><label>Descripción<textarea id="pDesc">${esc(p.desc || '')}</textarea></label><label>URL de imagen referencial<input id="pImage" value="${esc(p.image || '')}" placeholder="https://..."></label>`,
+      `<label>Nombre<input id="pName" value="${esc(p.name || '')}"></label><label>Categoría<select id="pCat">${categories.map(c => `<option value="${esc(c)}" ${p.category === c ? 'selected' : ''}>${esc(c.toLocaleUpperCase('es'))}</option>`).join('')}</select></label><label>Precio (S/)<input id="pPrice" type="number" step="0.01" min="0" value="${p.price ?? ''}"></label><label>Descripción<textarea id="pDesc">${esc(p.desc || '')}</textarea></label><label>URL de imagen referencial<input id="pImage" value="${esc(p.image || '')}" placeholder="https://..."></label>`,
       b => {
         let name = b.querySelector('#pName').value.trim(),
           price = Number(b.querySelector('#pPrice').value);

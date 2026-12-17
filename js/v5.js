@@ -1782,7 +1782,7 @@
         'categoriesV3',
         [],
       )
-        .map(c => `<option ${p.category === c ? 'selected' : ''}>${esc(c)}</option>`)
+        .map(c => `<option value="${esc(c)}" ${p.category === c ? 'selected' : ''}>${esc(c.toLocaleUpperCase('es'))}</option>`)
         .join(
           '',
         )}</select></label><label>Precio (S/)<input id="v7pPrice" type="number" min="0" step=".01" value="${p.price ?? ''}"></label><label>Descripción<textarea id="v7pDesc">${esc(p.desc || '')}</textarea></label><label>Imagen del producto<input id="v7pFile" type="file" accept="image/*"></label><div class="v7-image-preview">${p.image ? `<img src="${esc(p.image)}">` : 'Sin imagen seleccionada'}</div>`,
