@@ -4079,3 +4079,27 @@ body {
   background: #f5e4df;
   color: #985444;
 }
+
+/* ===== Resumen: sin «Recomendación del día», VIVA Rewards ocupa todo el ancho ===== */
+#dashboard .bottom-grid { grid-template-columns: 1fr; }
+
+/* ===== Pantallas grandes: toda la app (menú lateral + contenido) es un bloque centrado =====
+   Ancho máximo del bloque: --app-max. El espacio sobrante queda repartido a ambos lados. */
+:root {
+  --app-max: 1600px;
+  --app-gap: max(0px, calc((100vw - var(--app-max)) / 2));
+}
+@media (min-width: 761px) {
+  .sidebar {
+    left: var(--app-gap);
+  }
+  .main-area {
+    margin-left: calc(var(--app-gap) + 246px);
+    max-width: calc(var(--app-max) - 246px);
+  }
+}
+@media (min-width: 1601px) {
+  .sidebar {
+    border-left: 1px solid var(--line);
+  }
+}
