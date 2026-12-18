@@ -242,6 +242,8 @@
       return 'La contraseña debe tener al menos 6 caracteres.';
     if (/signups? not allowed|signup_disabled/.test(m))
       return 'En Supabase está desactivado el registro de usuarios nuevos (Authentication → Sign In / Providers → «Allow new users to sign up»).';
+    if (/rate limit|over_email_send_rate_limit|too many/.test(m))
+      return 'Supabase está intentando enviar correos de confirmación y llegó a su límite. Desactiva «Confirm email» en Supabase (Authentication → Sign In / Providers → Email) y vuelve a intentarlo.';
     if (/email not confirmed|email_not_confirmed/.test(m))
       return 'Este usuario no está confirmado. En Supabase desactiva «Confirm email» (Authentication → Sign In / Providers → Email).';
     if (/email.*invalid|email_address_invalid/.test(m))
