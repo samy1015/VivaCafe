@@ -3906,3 +3906,176 @@ body {
     display: none;
   }
 }
+
+/* ===== Inicio de sesión ===== */
+#vivaLogin {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 30% 20%, #fbf4ec, #efe3d5);
+  font-family: 'DM Sans', sans-serif;
+}
+.viva-login-card {
+  width: min(380px, 100%);
+  background: #fffcf8;
+  border: 1px solid #eadfd2;
+  border-radius: 18px;
+  padding: 34px 30px 28px;
+  box-shadow: 0 18px 50px rgba(80, 55, 35, 0.12);
+  text-align: center;
+}
+.viva-login-card img {
+  width: 170px;
+  max-width: 70%;
+  display: block;
+  margin: 0 auto 18px;
+}
+.viva-login-card h2 {
+  font:
+    600 26px 'Playfair Display',
+    serif;
+  color: #594332;
+  margin: 0;
+}
+.viva-login-sub {
+  margin: 4px 0 20px;
+  color: #9a8877;
+  font-size: 13px;
+}
+.viva-login-card label {
+  display: block;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: #806d5d;
+  margin: 12px 0;
+}
+.viva-login-card input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 12px 13px;
+  font:
+    14px 'DM Sans',
+    sans-serif;
+  border: 1px solid #e4d8ca;
+  border-radius: 10px;
+  background: #fff;
+  color: #4a3728;
+}
+.viva-login-card input:focus {
+  outline: 2px solid #c9a98a;
+  border-color: transparent;
+}
+.viva-login-error {
+  min-height: 18px;
+  margin: 4px 0 10px;
+  color: #a14f3d;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.viva-login-card button {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 13px;
+  background: #5b3f2b;
+  color: #fff;
+  font:
+    600 14px 'DM Sans',
+    sans-serif;
+  cursor: pointer;
+}
+.viva-login-card button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ===== Menú de la cuenta (abajo del menú lateral) ===== */
+.sidebar-bottom .user-chip {
+  position: relative;
+  cursor: pointer;
+}
+.user-menu-btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.user-menu-btn:hover {
+  background: #f1e7dc;
+}
+.user-menu {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  padding: 6px;
+  background: #fffcf8;
+  border: 1px solid #eadfd2;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(80, 55, 35, 0.14);
+}
+.user-menu.open {
+  display: grid;
+  gap: 2px;
+}
+.user-menu button {
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font:
+    600 12.5px 'DM Sans',
+    sans-serif;
+  color: #594332;
+}
+.user-menu button:hover {
+  background: #f4ebe1;
+}
+.user-menu [data-act='logout'] {
+  color: #985444;
+}
+
+/* ===== Sección Usuarios ===== */
+#users select {
+  padding: 7px 9px;
+  border: 1px solid #e4d8ca;
+  border-radius: 8px;
+  background: #fff;
+  font:
+    12px 'DM Sans',
+    sans-serif;
+  color: #594332;
+}
+#users td small {
+  display: block;
+  color: #a08d7b;
+  font-size: 10px;
+}
+#users .user-inactive td {
+  opacity: 0.6;
+}
+@media (max-width: 760px) {
+  .user-menu {
+    left: 0;
+    right: auto;
+    width: 200px;
+  }
+}
+
+#users .pill.cancelled {
+  background: #f5e4df;
+  color: #985444;
+}

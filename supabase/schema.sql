@@ -24,17 +24,11 @@ create trigger viva_store_touch
 before insert or update on public.viva_store
 for each row execute function public.viva_store_touch();
 
--- Acceso desde la app con la clave pública (anon).
--- IMPORTANTE: cualquiera que tenga la URL y la clave anon puede leer y modificar estos datos.
--- Para un uso real con datos de clientes, agrega inicio de sesión (Supabase Auth) y
--- cambia estas políticas para permitir solo a usuarios autenticados.
--- Permiso explícito para la Data API (necesario si el proyecto no concede acceso automático a tablas nuevas).
+-- Permisos para la Data API (necesario si el proyecto no concede acceso automático a tablas nuevas).
+-- Quién puede leer o escribir lo deciden las políticas de supabase/usuarios.sql (ejecutarlo después):
+-- solo usuarios con rango; la pantalla de clientes solo puede leer los pedidos en curso.
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on public.viva_store to anon, authenticated;
+grant select on public.viva_store to anon;
+grant select, insert, update, delete on public.viva_store to authenticated;
 
 alter table public.viva_store enable row level security;
-
-drop policy if exists "viva_store acceso app" on public.viva_store;
-create policy "viva_store acceso app" on public.viva_store
-  for all to anon, authenticated
-  using (true) with check (true);
