@@ -4081,7 +4081,9 @@ body {
 }
 
 /* ===== Resumen: sin «Recomendación del día», VIVA Rewards ocupa todo el ancho ===== */
-#dashboard .bottom-grid { grid-template-columns: 1fr; }
+#dashboard .bottom-grid {
+  grid-template-columns: 1fr;
+}
 
 /* ===== Pantallas grandes: toda la app (menú lateral + contenido) es un bloque centrado =====
    Ancho máximo del bloque: --app-max. El espacio sobrante queda repartido a ambos lados. */
@@ -4102,4 +4104,75 @@ body {
   .sidebar {
     border-left: 1px solid var(--line);
   }
+}
+
+/* Pedidos de clientes por link o QR (js/pedidos-web.js) */
+.web-link-btn {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.web-order-info {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0 8px;
+}
+.web-order-info small {
+  font-size: 11px;
+  color: #7a6a5c;
+  overflow-wrap: anywhere;
+}
+.web-order-tag {
+  justify-self: start;
+  background: #efe3d3;
+  color: #6e4a28;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+.web-link-modal {
+  display: grid;
+  gap: 22px;
+}
+.web-link-modal h4 {
+  margin: 0 0 4px;
+  font:
+    600 18px 'Playfair Display',
+    serif;
+  color: #594332;
+}
+.web-link-modal p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #8f7d6c;
+}
+.web-link-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.web-link-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #e4d8ca;
+  border-radius: 8px;
+  background: #fffdf9;
+  color: #604832;
+  font: inherit;
+  font-size: 12px;
+}
+.web-link-row a.small-btn {
+  text-decoration: none;
+}
+.web-link-qr {
+  width: 180px;
+  margin: 14px 0 8px;
+}
+.web-link-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }

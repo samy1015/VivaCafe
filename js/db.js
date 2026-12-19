@@ -597,6 +597,8 @@
     user: null, // { id, username, name, role, roleLabel } del usuario con sesión
     logout,
     users,
+    // Llama a una función de la base de datos (supabase/pedidos-clientes.sql) con la sesión actual.
+    rpc: (name, body = {}) => api(`rpc/${name}`, { method: 'POST', body: JSON.stringify(body) }),
   };
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start, { once: true });
