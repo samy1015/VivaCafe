@@ -125,13 +125,20 @@ function renderOrders() {
       });
   });
 }
+// La pantalla de clientes se lee sin iniciar sesión: solo recibe lo que muestra.
+// Nunca se deben agregar aquí celular, dirección, comentario ni códigos de seguimiento.
+function publicDisplayOrders(list) {
+  return list
+    .filter(o => ['received', 'preparing', 'ready'].includes(o.state))
+    .map(o => ({
+      id: o.id,
+      state: o.state,
+      customerName: o.customerName,
+      items: (o.items || []).map(i => ({ qty: i.qty, name: i.name })),
+    }));
+}
 function renderDisplayData() {
-  localStorage.setItem(
-    'viva_display_orders',
-    JSON.stringify(
-      orders.filter(o => o.state === 'received' || o.state === 'preparing' || o.state === 'ready'),
-    ),
-  );
+  localStorage.setItem('viva_display_orders', JSON.stringify(publicDisplayOrders(orders)));
   renderReports();
 }
 function addCustomerForm(prefill = {}) {

@@ -52,8 +52,10 @@
     return Number(o.productTotal ?? Number(o.total || 0) - Number(o.deliveryFee || 0));
   }
   function updateDisplay() {
-    let os = read('orders', []).filter(o => ['received', 'preparing', 'ready'].includes(o.state));
-    localStorage.setItem('viva_display_orders', JSON.stringify(os));
+    localStorage.setItem(
+      'viva_display_orders',
+      JSON.stringify(window.publicDisplayOrders(read('orders', []))),
+    );
   }
   function renderOrders() {
     const root = $('#orders');

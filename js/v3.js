@@ -177,10 +177,7 @@
           time: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
         });
         write('orders', arr);
-        localStorage.setItem(
-          'viva_display_orders',
-          JSON.stringify(arr.filter(o => ['received', 'preparing', 'ready'].includes(o.state))),
-        );
+        localStorage.setItem('viva_display_orders', JSON.stringify(window.publicDisplayOrders(arr)));
         closeModal();
         renderOrders();
         renderCustomers();
@@ -519,7 +516,7 @@
   window.addEventListener('storage', () => {
     localStorage.setItem(
       'viva_display_orders',
-      JSON.stringify(read('orders', []).filter(o => ['received', 'preparing', 'ready'].includes(o.state))),
+      JSON.stringify(window.publicDisplayOrders(read('orders', []))),
     );
   });
   renderMenu();
