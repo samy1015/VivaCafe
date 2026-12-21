@@ -7,6 +7,7 @@ Panel de gestión de la cafetería y página de pedidos para clientes. Es HTML, 
 | `index.html` | Equipo del café, con usuario y contraseña |
 | `pedir.html` | Clientes: carta y formulario (`?mesa=4` para una mesa) |
 | `pedido.html` | Clientes: seguimiento de un pedido con su código |
+| `repartidor.html` | Motorizado: enlace privado por pedido |
 | `display.html` | Pantalla del local |
 
 ## Instalar
@@ -17,6 +18,7 @@ Panel de gestión de la cafetería y página de pedidos para clientes. Es HTML, 
    2. `usuarios.sql` (al final explica cómo crear el primer Gerente)
    3. `pedidos-clientes.sql`
    4. `delivery.sql`
+   5. `gps.sql`
 3. En **Authentication → Sign In / Providers → Email**, desactiva «Confirm email».
 4. Copia `js/config.example.js` como `js/config.js` y pon la URL y la clave **publicable** del proyecto. Nunca uses la clave secreta ni `service_role`: ese archivo es público.
 5. Entra al panel como Gerente y abre **Pedidos → Delivery y cobros** para marcar el café en el mapa, poner los precios por distancia y las cuentas de cobro.
@@ -43,10 +45,14 @@ El archivo `_redirects` hace que `/pedido/CODIGO` abra el seguimiento. En GitHub
 2. El panel lo pasa a Pedidos mientras esté abierto en algún equipo.
 3. Si el cliente eligió pagar antes, el pedido no se puede preparar hasta que el Gerente o el Supervisor verifiquen el pago.
 4. Cada cambio de estado aparece en vivo en la página del cliente.
+5. Con el pedido listo, el Gerente o el Supervisor tocan «Enviar» y eligen quién lo lleva:
+   - **Motorizado propio:** recibe un enlace privado, toca «Iniciar ruta» y el cliente ve su recorrido en el mapa. La página debe quedar abierta y con la pantalla encendida.
+   - **inDrive, PedidosYa u otra app:** se pega el enlace de seguimiento y el cliente lo abre desde su página.
 
 ## Datos y seguridad
 
-- El público no lee ninguna tabla de pedidos: usa funciones que solo devuelven el pedido de ese código, sin celular, dirección ni ubicación.
+- El público no lee ninguna tabla de pedidos: usa funciones que solo devuelven el pedido de ese código, sin celular ni dirección. El punto de entrega solo aparece en el mapa mientras el pedido está en camino.
+- El enlace del motorizado solo muestra ese pedido. Su ubicación se acepta con la ruta iniciada y se borra al entregar o cancelar.
 - Las capturas de pago solo se ven con sesión y se borran a los 90 días.
 - Solo el Gerente cambia las cuentas de cobro.
 - `.env.example` lista los secretos del bot de WhatsApp (todavía no está hecho).

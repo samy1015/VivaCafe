@@ -74,5 +74,55 @@
     };
   }
 
-  window.VivaMapa = { distanceKm, feeFor, picker };
+  // Mapa en vivo: destino, moto y recorrido. update(trail) recibe [[lat, lng], …] en orden.
+  async function live(el, dest) {
+    await load();
+    const icon = (emoji, cls) =>
+      L.divIcon({ html: emoji, className: 'map-emoji ' + cls, iconSize: [38, 38], iconAnchor: [19, 19] });
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const map = L.map(el).setView([dest.lat, dest.lng], 15);
+    L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT }).addTo(map);
+    L.marker([dest.lat, dest.lng], { icon: icon('🏠', 'dest'), alt: 'Punto de entrega' }).addTo(map);
+    const line = L.polyline([], { color: '#593e2d', weight: 5, opacity: 0.75 }).addTo(map);
+    let moto = null,
+      frame = 0,
+      touched = false;
+    // Si la persona mueve el mapa, se deja de centrar solo.
+    map.on('dragstart', () => (touched = true));
+    const follow = trail => {
+      if (!touched) map.fitBounds([...trail, [dest.lat, dest.lng]], { padding: [40, 40], maxZoom: 17 });
+    };
+    return {
+      refresh: () => map.invalidateSize(),
+      update(trail) {
+        if (!trail.length) return;
+        const to = trail[trail.length - 1];
+        cancelAnimationFrame(frame);
+        if (!moto || still) {
+          line.setLatLngs(trail);
+          if (moto) moto.setLatLng(to);
+          else
+            moto = L.marker(to, { icon: icon('🛵', 'moto'), alt: 'Motorizado', zIndexOffset: 500 }).addTo(
+              map,
+            );
+          return follow(trail);
+        }
+        // Avanza suave desde donde está hasta el punto nuevo, y la línea la acompaña.
+        const from = moto.getLatLng(),
+          begin = performance.now(),
+          past = trail.slice(0, -1);
+        const step = now => {
+          const k = Math.min(1, (now - begin) / 1200),
+            pos = [from.lat + (to[0] - from.lat) * k, from.lng + (to[1] - from.lng) * k];
+          moto.setLatLng(pos);
+          line.setLatLngs([...past, pos]);
+          if (k < 1) frame = requestAnimationFrame(step);
+        };
+        frame = requestAnimationFrame(step);
+        follow(trail);
+      },
+    };
+  }
+
+  window.VivaMapa = { distanceKm, feeFor, picker, live };
 })();

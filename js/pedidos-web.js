@@ -32,7 +32,8 @@
   let busy = false,
     timer = null,
     lastOldPull = 0,
-    paySince = null; // última novedad de pagos recibida
+    paySince = null, // última novedad de pagos recibida
+    doneSince = null; // última entrega recibida
 
   function chime() {
     try {
@@ -140,6 +141,33 @@
     }
   }
 
+  // Entregas marcadas por el motorizado o por el cliente.
+  async function pullDeliveries() {
+    let rows;
+    try {
+      rows = (await window.VivaDB.rpc('viva_cambios_entregas', { p_desde: doneSince })) || [];
+    } catch (err) {
+      if (err.status === 404) return; // falta ejecutar supabase/gps.sql
+      throw err;
+    }
+    if (!rows.length) return;
+    const orders = read('orders', []),
+      done = [];
+    rows.forEach(r => {
+      const o = orders.find(x => x.webId === r.web_id);
+      if (o?.state !== 'on_way') return;
+      o.state = 'delivered';
+      o.deliveredAt = Date.parse(r.delivered_at) || Date.now();
+      done.push(o);
+    });
+    if (done.length) write('orders', orders);
+    doneSince = rows[rows.length - 1].updated_at;
+    if (done.length) {
+      chime();
+      notify(`Pedido entregado: ${done.map(o => '#' + o.id).join(', ')}.`);
+    }
+  }
+
   async function pull() {
     clearTimeout(timer);
     let next = POLL_MS;
@@ -198,7 +226,10 @@
             );
           }
         }
-        if (next === POLL_MS) await pullPayments();
+        if (next === POLL_MS) {
+          await pullPayments();
+          await pullDeliveries();
+        }
       } catch {
         // Sin conexión: se vuelve a intentar en la siguiente vuelta.
       } finally {
@@ -363,9 +394,11 @@
   }
   document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-track-link]'),
-      pay = e.target.closest?.('[data-pay-review]');
+      pay = e.target.closest?.('[data-pay-review]'),
+      send = e.target.closest?.('[data-dispatch]');
     if (b) openTrackModal(b.dataset.trackLink);
     if (pay) openPayModal(pay.dataset.payReview);
+    if (send) openDispatchModal(send.dataset.dispatch);
   });
 
   // ---------- Pagos ----------
@@ -435,6 +468,100 @@
     };
     $('[data-pay-ok]')?.addEventListener('click', () => decide(true));
     $('[data-pay-no]')?.addEventListener('click', () => decide(false));
+  }
+
+  // ---------- Reparto (Gerente y Supervisor) ----------
+  window.vivaCanDispatch = o => Boolean(o.code) && o.mode === 'Delivery' && canReviewPay();
+
+  async function openDispatchModal(orderId) {
+    const o = read('orders', []).find(x => String(x.id) === String(orderId));
+    if (!o?.webId) return;
+    let current;
+    try {
+      current = (await window.VivaDB.rpc('viva_ver_reparto', { p_id: o.webId })) || {};
+    } catch (err) {
+      return notify(
+        err.status === 404
+          ? 'Falta ejecutar supabase/gps.sql en Supabase.'
+          : 'No se pudo cargar: ' + err.message,
+      );
+    }
+    if (o.state === 'on_way' && current.type) showCourier(o, current);
+    else chooseCourier(o, current);
+  }
+
+  function chooseCourier(o, current) {
+    const own = current.type !== 'externo';
+    window.openForm(
+      `¿Quién lleva el pedido #${o.id}?`,
+      `<div class="web-link-modal"><section>
+        <label class="check-row"><input type="radio" name="courierType" value="propio" ${own ? 'checked' : ''}> Motorizado propio (el cliente ve su recorrido en el mapa)</label>
+        <label class="check-row"><input type="radio" name="courierType" value="externo" ${own ? '' : 'checked'}> inDrive, PedidosYa u otra app</label>
+        <label id="courierUrlWrap" ${own ? 'hidden' : ''}>Enlace de seguimiento de la app<input id="courierUrl" type="url" placeholder="https://…" value="${esc(current.url || '')}"></label>
+        <label>Nombre (opcional)<input id="courierName" maxlength="60" value="${esc(current.name || '')}"></label>
+        <label>Placa (opcional)<input id="courierPlate" maxlength="12" value="${esc(current.plate || '')}"></label>
+        <p>El cliente verá el nombre y la placa.</p></section></div>`,
+      'Marcar en camino',
+      async () => {
+        const type = document.querySelector('[name="courierType"]:checked').value,
+          btn = $('.dynamic-form-actions button');
+        btn.disabled = true;
+        try {
+          const info = await window.VivaDB.rpc('viva_asignar_reparto', {
+            p_id: o.webId,
+            p: {
+              type,
+              name: $('#courierName').value,
+              plate: $('#courierPlate').value,
+              url: $('#courierUrl').value,
+            },
+          });
+          const orders = read('orders', []),
+            row = orders.find(x => x.webId === o.webId);
+          if (row && row.state !== 'on_way') {
+            row.state = 'on_way';
+            write('orders', orders);
+          }
+          if (type === 'propio') showCourier(o, info);
+          else window.closeModal?.();
+          notify(`Pedido #${o.id} en camino.`);
+        } catch (err) {
+          btn.disabled = false;
+          notify(err.message);
+        }
+      },
+    );
+    document
+      .querySelectorAll('[name="courierType"]')
+      .forEach(r => (r.onchange = () => ($('#courierUrlWrap').hidden = r.value !== 'externo')));
+  }
+
+  function showCourier(o, info) {
+    const own = info.type === 'propio',
+      url = own ? new URL('repartidor.html', location.href).href.split('#')[0] + '#' + info.token : info.url,
+      msg = `Reparto del pedido #${o.id} de VIVA CAFÉ. Abre el enlace y toca «Iniciar ruta»: ${url}`;
+    const ago = info.lastAt ? Math.round((Date.now() - Date.parse(info.lastAt)) / 60000) : null;
+    window.openForm(
+      `Reparto del pedido #${o.id}`,
+      `<div class="web-link-modal"><section>
+        <p><b>${esc(info.name || (own ? 'Motorizado propio' : 'App externa'))}</b>${info.plate ? ` · ${esc(info.plate)}` : ''}</p>
+        <p>${own ? 'Envía este enlace <b>solo al motorizado</b>: muestra los datos del cliente y permite marcar la entrega.' : 'Enlace de seguimiento que ve el cliente:'}</p>
+        <div class="web-link-row"><input id="courierLink" readonly value="${esc(url)}"><button type="button" class="small-btn" id="courierCopy">Copiar</button></div>
+        ${own ? `<p style="margin-top:14px"><a class="primary-btn web-wa-btn" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></p><p>${!info.started ? 'Todavía no inicia la ruta.' : ago == null ? 'Ruta iniciada, sin ubicación aún.' : ago < 1 ? 'Compartiendo su ubicación ahora.' : `Última ubicación hace ${ago} min.`}</p>` : ''}
+        <button type="button" class="small-btn" id="courierChange">Cambiar quién lo lleva</button></section></div>`,
+      'Listo',
+      () => window.closeModal?.(),
+    );
+    $('#courierChange').onclick = () => chooseCourier(o, info);
+    $('#courierCopy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        $('#courierLink').select();
+        document.execCommand('copy');
+      }
+      notify('Enlace copiado.');
+    };
   }
 
   // ---------- Configuración de delivery y cobros (solo Gerente) ----------

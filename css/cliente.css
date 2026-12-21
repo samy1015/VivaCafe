@@ -653,3 +653,40 @@ form fieldset {
   font-weight: 800;
   color: var(--brown);
 }
+
+/* Recorrido en vivo */
+.live-map {
+  height: 320px;
+  margin: 10px 0;
+}
+.leaflet-marker-icon.map-emoji {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--brown);
+  box-shadow: 0 3px 10px #35271f40;
+  font-size: 20px;
+}
+.leaflet-marker-icon.map-emoji.dest {
+  border-color: var(--green);
+}
+.trip-link {
+  display: block;
+  width: 100%;
+  text-align: center;
+  text-decoration: none;
+}
+.done-btn {
+  background: var(--green);
+}
+.courier-links {
+  display: flex;
+  gap: 10px;
+}
+.courier-links a {
+  flex: 1;
+  margin-top: 10px;
+  text-align: center;
+  text-decoration: none;
+}

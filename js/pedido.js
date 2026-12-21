@@ -1,5 +1,5 @@
 /* VIVA CAFÉ · Seguimiento de un pedido: /pedido/CODIGO (o pedido.html?c=CODIGO).
-   Solo consulta ese pedido, con las funciones de supabase/delivery.sql. */
+   Solo consulta ese pedido, con las funciones de supabase/delivery.sql y supabase/gps.sql. */
 (() => {
   'use strict';
   const app = document.getElementById('app');
@@ -29,7 +29,13 @@
     timer = null,
     uploading = false,
     uploadError = '',
-    client = null;
+    client = null,
+    trip = null, // reparto en curso: quién lo lleva y su recorrido
+    map = null,
+    confirming = false,
+    tripError = '';
+  // El mapa vive en un elemento propio para no reiniciarse cada vez que se redibuja la página.
+  const mapBox = Object.assign(document.createElement('div'), { className: 'map-box live-map' });
 
   async function rpc(name, body) {
     let r;
@@ -107,6 +113,73 @@
     }[o.state];
   }
 
+  // ---------- Reparto en vivo ----------
+  function tripCard() {
+    if (!trip) return '';
+    const title = `<h3>${trip.name ? 'Lo lleva ' + esc(trip.name) : 'Tu pedido en ruta'}</h3>${trip.plate ? `<p class="hint">Placa ${esc(trip.plate)}</p>` : ''}`;
+    if (trip.type === 'externo')
+      return `<div class="card">${title}<p>Puedes seguir al motorizado en la app que lleva tu pedido.</p>
+        ${/^https:\/\//.test(trip.url || '') ? `<a class="send-btn trip-link" href="${esc(trip.url)}" target="_blank" rel="noopener noreferrer">Ver motorizado en vivo</a>` : ''}
+        ${tripError ? `<div class="error" role="alert">${esc(tripError)}</div>` : ''}
+        <button type="button" class="ghost-btn trip-link" data-received ${confirming ? 'disabled' : ''}>Ya recibí mi pedido</button></div>`;
+    return `<div class="card">${title}<div id="mapSlot"></div><p id="tripState" class="fee-line"></p></div>`;
+  }
+
+  // Se actualiza sin redibujar la página, para que la moto avance suave.
+  function updateTrip() {
+    const el = document.getElementById('tripState');
+    if (!el || !trip) return;
+    const last = trip.trail[trip.trail.length - 1];
+    if (!last) {
+      el.textContent = trip.started
+        ? 'Esperando la ubicación del motorizado…'
+        : 'En breve verás aquí el recorrido del motorizado.';
+      return;
+    }
+    const secs = Math.max(0, Math.round((trip.readAt - trip.lastMs + (Date.now() - trip.gotAt)) / 1000));
+    const km = window.VivaMapa.distanceKm({ lat: last[0], lng: last[1] }, trip.dest);
+    const near =
+      km < 0.15
+        ? 'Está llegando'
+        : `A unos ${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'} de ti`;
+    el.textContent =
+      secs < 45
+        ? `● En vivo · ${near}`
+        : `Última ubicación hace ${secs < 90 ? secs + ' s' : Math.round(secs / 60) + ' min'} · ${near}`;
+  }
+
+  async function showTripMap() {
+    const slot = document.getElementById('mapSlot');
+    if (!slot || !trip?.dest) return;
+    slot.replaceWith(mapBox);
+    try {
+      map ||= await window.VivaMapa.live(mapBox, trip.dest);
+      map.refresh();
+      if (trip) map.update(trip.trail);
+    } catch (err) {
+      mapBox.textContent = err.message;
+    }
+  }
+
+  async function loadTrip() {
+    if (order.state !== 'on_way') {
+      trip = null;
+      return;
+    }
+    try {
+      const t = await rpc('viva_ver_entrega', { p_code: code });
+      trip = t && {
+        ...t,
+        trail: t.trail || [],
+        readAt: Date.parse(t.now),
+        lastMs: Date.parse(t.lastAt || t.now),
+        gotAt: Date.now(),
+      };
+    } catch {
+      // Sin conexión (o falta gps.sql): se conserva lo último que se mostró.
+    }
+  }
+
   function payCard(o) {
     const p = o.pay;
     if (!p || o.state === 'cancelled') return '';
@@ -139,6 +212,7 @@
     app.innerHTML =
       page(`<section class="tracker-head" aria-live="polite"><div class="big">${h[0]}</div><h2>${h[1]}</h2><p>${h[2]}</p>
         <p>${o.number != null ? `Pedido <b>#${esc(o.number)}</b> · ` : ''}Código <span class="code">${esc(o.code)}</span></p></section>
+      ${tripCard()}
       ${o.state === 'cancelled' ? '' : timeline(o)}
       ${payCard(o)}
       <div class="card"><h3>${o.firstName ? `Pedido de ${esc(o.firstName)}` : 'Tu pedido'}</h3>
@@ -147,6 +221,8 @@
         <div class="total"><span>Total</span><span>${money(o.total)}</span></div></div>
       ${['delivered', 'cancelled'].includes(o.state) ? '' : '<p class="hint" style="text-align:center">Esta página se actualiza sola. Guarda el enlace para volver a verla.</p>'}
       <p style="text-align:center"><a class="ghost-btn" style="display:inline-block;text-decoration:none" href="pedir.html${o.table ? `?mesa=${encodeURIComponent(o.table)}` : ''}">Hacer otro pedido</a></p>`);
+    updateTrip();
+    showTripMap();
   }
 
   // ---------- Actualización ----------
@@ -168,9 +244,16 @@
         client?.removeAllChannels();
         return;
       }
-      const changed = JSON.stringify(data) !== JSON.stringify(order);
+      const tripKey = () => trip && [trip.type, trip.name, trip.plate, trip.url].join('|');
+      const before = JSON.stringify(order) + tripKey();
       order = data;
-      if (changed && !uploading) render();
+      await loadTrip();
+      if (before !== JSON.stringify(order) + tripKey()) {
+        if (!uploading) render();
+      } else if (trip) {
+        updateTrip();
+        map?.update(trip.trail);
+      }
       connect();
     } catch (err) {
       if (!order) {
@@ -178,7 +261,8 @@
         return;
       }
     }
-    if (!finished()) timer = setTimeout(refresh, live ? POLL_LIVE_MS : POLL_MS);
+    if (!finished())
+      timer = setTimeout(refresh, live && !trip ? POLL_LIVE_MS : trip && live ? 15000 : POLL_MS);
     else client?.removeAllChannels();
   }
 
@@ -256,6 +340,19 @@
   app.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (b?.hasAttribute('data-retry')) refresh();
+    if (b?.hasAttribute('data-received') && confirm('¿Confirmas que ya recibiste tu pedido?')) {
+      confirming = true;
+      tripError = '';
+      render();
+      try {
+        await rpc('viva_confirmar_recibido', { p_code: code });
+      } catch (err) {
+        tripError = err.message;
+      }
+      confirming = false;
+      render();
+      refresh();
+    }
     if (b?.dataset.copy) {
       try {
         await navigator.clipboard.writeText(b.dataset.copy);
@@ -265,6 +362,7 @@
       }
     }
   });
+  setInterval(updateTrip, 5000); // mantiene al día el «hace X»
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && order && !finished()) refresh();
   });
