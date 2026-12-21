@@ -1,0 +1,275 @@
+/* VIVA CAFÉ · Seguimiento de un pedido: /pedido/CODIGO (o pedido.html?c=CODIGO).
+   Solo consulta ese pedido, con las funciones de supabase/delivery.sql. */
+(() => {
+  'use strict';
+  const app = document.getElementById('app');
+  const cfg = window.VIVA_DB_CONFIG || {};
+  const base = String(cfg.url || '').replace(/\/+$/, '');
+  const code = (
+    new URLSearchParams(location.search).get('c') ||
+    location.pathname.match(/\/pedido\/([^/]+)/)?.[1] ||
+    ''
+  )
+    .replace(/[^0-9a-z]/gi, '')
+    .toUpperCase();
+  // En vivo llega el aviso al instante; esto es el respaldo por si se corta.
+  const POLL_LIVE_MS = 30000,
+    POLL_MS = 7000,
+    MAX_PROOF = 480000;
+
+  const esc = s =>
+    String(s ?? '').replace(
+      /[&<>"']/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const money = n => 'S/ ' + Number(n || 0).toFixed(2);
+
+  let order = null,
+    live = false,
+    timer = null,
+    uploading = false,
+    uploadError = '',
+    client = null;
+
+  async function rpc(name, body) {
+    let r;
+    try {
+      r = await fetch(`${base}/rest/v1/rpc/${name}`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          ...(String(cfg.anonKey).startsWith('eyJ') ? { Authorization: `Bearer ${cfg.anonKey}` } : {}),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error('No hay conexión. Revisa tu internet e inténtalo otra vez.');
+    }
+    const data = await r.json().catch(() => null);
+    if (!r.ok)
+      throw new Error(data?.code === 'P0001' ? data.message : 'No se pudo completar. Inténtalo otra vez.');
+    return data;
+  }
+
+  // ---------- Pantalla ----------
+  const page = html =>
+    `<div class="page"><header class="top"><div class="brand"><div><h1>VIVA CAFÉ</h1><small>Tu pedido</small></div>${order?.table ? `<span class="table-pill">Mesa ${esc(order.table)}</span>` : ''}</div><div style="height:12px"></div></header>${html}</div>`;
+  const message = (title, text, retry = false) =>
+    page(
+      `<div class="center-msg"><h2>${title}</h2><p>${esc(text)}</p>${retry ? '<button type="button" class="retry-btn" data-retry>Reintentar</button>' : ''}</div>`,
+    );
+  const hour = t =>
+    t ? new Date(t).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '';
+
+  function steps(o) {
+    return [
+      ['received', 'Recibido'],
+      ['preparing', 'En preparación'],
+      o.mode === 'Delivery' ? ['on_way', 'En camino'] : ['ready', 'Listo'],
+      ['delivered', 'Entregado'],
+    ];
+  }
+
+  function timeline(o) {
+    const list = steps(o);
+    // En delivery, «listo» todavía no es «en camino»: sigue en el paso de preparación.
+    const shown = o.mode === 'Delivery' && o.state === 'ready' ? 'preparing' : o.state;
+    const at = list.findIndex(([s]) => s === shown);
+    return `<div class="card"><ol class="timeline">${list
+      .map(
+        ([s, label], i) =>
+          `<li class="${i <= at ? 'done' : ''} ${i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}><span>${label}</span>${i <= at ? `<time>${hour(o.times?.[s])}</time>` : ''}</li>`,
+      )
+      .join('')}</ol></div>`;
+  }
+
+  function headline(o) {
+    const waiting = o.pay?.when === 'antes' && o.pay.status !== 'verificado';
+    return {
+      received: waiting
+        ? o.pay.status === 'en_revision'
+          ? ['🔎', 'Estamos verificando tu pago', 'Apenas lo confirmemos, empezamos a prepararlo.']
+          : ['💳', 'Falta tu pago', 'Paga y sube la captura para que empecemos a prepararlo.']
+        : ['✅', '¡Recibimos tu pedido!', 'En breve empezamos a prepararlo.'],
+      preparing: ['☕', 'Lo estamos preparando', 'Ya falta poco.'],
+      ready:
+        o.mode === 'Delivery'
+          ? ['🛍️', 'Tu pedido está listo', 'En breve sale para tu dirección.']
+          : [
+              '🛎️',
+              '¡Tu pedido está listo!',
+              o.table ? 'Ya te lo llevamos a tu mesa.' : 'Ya puedes recogerlo.',
+            ],
+      on_way: ['🛵', '¡Tu pedido va en camino!', 'Ten tu celular a la mano.'],
+      delivered: ['💛', '¡Pedido entregado!', 'Gracias por elegir VIVA CAFÉ.'],
+      cancelled: ['✖️', 'Pedido cancelado', 'Si tienes dudas, comunícate con el café.'],
+    }[o.state];
+  }
+
+  function payCard(o) {
+    const p = o.pay;
+    if (!p || o.state === 'cancelled') return '';
+    if (p.status === 'verificado')
+      return '<div class="card"><h3>Pago</h3><p class="ok-note">✓ Pago verificado. ¡Gracias!</p></div>';
+    const a = p.account || {};
+    const row = (label, value) =>
+      value
+        ? `<div><span><small>${label}</small><b>${esc(value)}</b></span><button type="button" class="copy-btn" data-copy="${esc(value)}">Copiar</button></div>`
+        : '';
+    const data =
+      p.method === 'yape'
+        ? row('Yape', a.number)
+        : row(`Cuenta ${a.bank || ''}`.trim(), a.account) + row('CCI', a.cci);
+    const intro =
+      p.when === 'antes'
+        ? `Paga <b>${money(o.total)}</b> por ${p.method === 'yape' ? 'Yape' : 'transferencia'} y sube la captura.`
+        : `Pagas <b>${money(o.total)}</b> por ${p.method === 'yape' ? 'Yape' : 'transferencia'} al recibir tu pedido. Si prefieres, puedes pagar desde ahora.`;
+    return `<div class="card"><h3>Pago</h3>
+      ${p.status === 'en_revision' ? '<p class="ok-note">Recibimos tu captura. La estamos revisando.</p>' : ''}
+      ${p.status === 'rechazado' ? '<div class="error" role="alert">No pudimos confirmar tu pago. Revisa la captura y súbela otra vez.</div>' : ''}
+      ${p.status === 'en_revision' ? '' : `<p>${intro}</p><div class="pay-data">${data}</div>${a.name ? `<p class="hint">A nombre de ${esc(a.name)}</p>` : ''}`}
+      ${uploadError ? `<div class="error" role="alert">${esc(uploadError)}</div>` : ''}
+      <label class="${p.status === 'en_revision' ? 'ghost-btn' : 'send-btn'} upload-btn">${uploading ? 'Subiendo…' : p.status === 'en_revision' ? 'Cambiar captura' : 'Subir captura del pago'}<input type="file" id="proof" accept="image/*" ${uploading ? 'disabled' : ''}></label></div>`;
+  }
+
+  function render() {
+    const o = order,
+      h = headline(o);
+    app.innerHTML =
+      page(`<section class="tracker-head" aria-live="polite"><div class="big">${h[0]}</div><h2>${h[1]}</h2><p>${h[2]}</p>
+        <p>${o.number != null ? `Pedido <b>#${esc(o.number)}</b> · ` : ''}Código <span class="code">${esc(o.code)}</span></p></section>
+      ${o.state === 'cancelled' ? '' : timeline(o)}
+      ${payCard(o)}
+      <div class="card"><h3>${o.firstName ? `Pedido de ${esc(o.firstName)}` : 'Tu pedido'}</h3>
+        ${o.items.map(i => `<div class="line"><span><b>${esc(i.qty)} × ${esc(i.name)}</b></span><span>${money(i.qty * i.price)}</span></div>`).join('')}
+        ${o.mode === 'Delivery' ? `<div class="sum-row"><span>Envío</span><span>${money(o.deliveryFee)}</span></div>` : ''}
+        <div class="total"><span>Total</span><span>${money(o.total)}</span></div></div>
+      ${['delivered', 'cancelled'].includes(o.state) ? '' : '<p class="hint" style="text-align:center">Esta página se actualiza sola. Guarda el enlace para volver a verla.</p>'}
+      <p style="text-align:center"><a class="ghost-btn" style="display:inline-block;text-decoration:none" href="pedir.html${o.table ? `?mesa=${encodeURIComponent(o.table)}` : ''}">Hacer otro pedido</a></p>`);
+  }
+
+  // ---------- Actualización ----------
+  const finished = () =>
+    order &&
+    (order.state === 'cancelled' ||
+      (order.state === 'delivered' && (!order.pay || order.pay.status === 'verificado')));
+
+  async function refresh() {
+    clearTimeout(timer);
+    try {
+      const data = await rpc('viva_ver_pedido', { p_code: code });
+      if (!data) {
+        order = null;
+        app.innerHTML = message(
+          'No encontramos este pedido',
+          'Revisa que el enlace o el código esté completo.',
+        );
+        client?.removeAllChannels();
+        return;
+      }
+      const changed = JSON.stringify(data) !== JSON.stringify(order);
+      order = data;
+      if (changed && !uploading) render();
+      connect();
+    } catch (err) {
+      if (!order) {
+        app.innerHTML = message('No pudimos cargar tu pedido', err.message, true);
+        return;
+      }
+    }
+    if (!finished()) timer = setTimeout(refresh, live ? POLL_LIVE_MS : POLL_MS);
+    else client?.removeAllChannels();
+  }
+
+  // El canal lleva el código del pedido y solo avisa «hubo un cambio»; los datos se consultan aparte.
+  function connect() {
+    if (client || finished()) return;
+    client = { removeAllChannels() {} }; // evita cargar la librería dos veces
+    const s = document.createElement('script');
+    s.src = 'js/vendor/supabase.js';
+    s.onload = () => {
+      client = window.supabase.createClient(base, cfg.anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      client
+        .channel('pedido:' + order.code)
+        .on('broadcast', { event: 'cambio' }, refresh)
+        .subscribe(status => {
+          const was = live;
+          live = status === 'SUBSCRIBED';
+          if (live && !was) refresh(); // por si algo cambió mientras se conectaba
+        });
+    };
+    document.head.append(s);
+  }
+
+  // ---------- Captura del pago ----------
+  // Se reduce antes de subirla: pesa poco y sigue siendo legible.
+  function compress(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file),
+        img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const canvas = document.createElement('canvas');
+        for (const [side, q] of [
+          [1400, 0.75],
+          [1200, 0.6],
+          [900, 0.5],
+        ]) {
+          const k = Math.min(1, side / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * k));
+          canvas.height = Math.max(1, Math.round(img.height * k));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const data = canvas.toDataURL('image/jpeg', q);
+          if (data.length <= MAX_PROOF) return resolve(data);
+        }
+        reject(new Error('La imagen es demasiado grande.'));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('No pudimos leer esa imagen. Prueba con otra captura.'));
+      };
+      img.src = url;
+    });
+  }
+
+  app.addEventListener('change', async e => {
+    const file = e.target.id === 'proof' && e.target.files[0];
+    if (!file) return;
+    uploading = true;
+    uploadError = '';
+    render();
+    try {
+      await rpc('viva_subir_comprobante', { p_code: code, p_image: await compress(file) });
+    } catch (err) {
+      uploadError = err.message;
+    }
+    uploading = false;
+    render();
+    refresh();
+  });
+  app.addEventListener('click', async e => {
+    const b = e.target.closest('button');
+    if (b?.hasAttribute('data-retry')) refresh();
+    if (b?.dataset.copy) {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy);
+        b.textContent = 'Copiado';
+      } catch {
+        b.textContent = 'Cópialo a mano';
+      }
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && order && !finished()) refresh();
+  });
+
+  if (!base || !cfg.anonKey) app.innerHTML = message('No disponible', 'Falta la configuración de la página.');
+  else if (!code) app.innerHTML = message('Falta el código', 'Abre el enlace completo que te dio el café.');
+  else refresh();
+})();

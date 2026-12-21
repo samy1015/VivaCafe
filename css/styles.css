@@ -4185,3 +4185,52 @@ body {
   display: inline-block;
   text-decoration: none;
 }
+
+/* Pagos y configuración de delivery (js/pedidos-web.js) */
+#deliveryConfigBtn + .web-link-btn {
+  margin-left: 0;
+}
+.pay-tag.ok {
+  background: #e3eddb;
+  color: #4b6039;
+}
+.pay-tag.warn {
+  background: #fbe6bd;
+  color: #7a5310;
+}
+.pay-tag.bad {
+  background: #f6ddd6;
+  color: #8f4234;
+}
+.pay-proof {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  margin: 10px auto;
+  border: 1px solid #e8ded3;
+  border-radius: 10px;
+}
+.cfg-map {
+  height: 240px;
+  margin-top: 10px;
+  border: 1px solid #e4d8ca;
+  border-radius: 10px;
+  position: relative;
+  z-index: 0;
+}
+.tier-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.modal .web-link-modal .check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.modal .web-link-modal .check-row input {
+  width: auto;
+  margin: 0;
+}

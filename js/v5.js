@@ -1643,7 +1643,7 @@
   function webInfo(o) {
     if (!o.webId) return '';
     const where = o.table ? `Mesa ${esc(o.table)}` : esc(o.mode || '');
-    return `<div class="web-order-info"><span class="web-order-tag">${o.source === 'qr' ? 'QR' : 'Link'} · ${where}</span>${o.phone ? `<small>☎ ${esc(o.phone)}</small>` : ''}${o.address ? `<small>📍 ${esc(o.address)}</small>` : ''}${o.note ? `<small>✎ ${esc(o.note)}</small>` : ''}<button type="button" class="text-btn web-track-btn" data-track-link="${esc(o.id)}">🔗 Link del cliente</button></div>`;
+    return `<div class="web-order-info"><span class="web-order-tag">${o.source === 'qr' ? 'QR' : 'Link'} · ${where}</span>${o.phone ? `<small>☎ ${esc(o.phone)}</small>` : ''}${o.address ? `<small>📍 ${Number.isFinite(o.lat) ? `<a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">${esc(o.address)}</a>` : esc(o.address)}${o.reference ? ` (${esc(o.reference)})` : ''}</small>` : ''}${o.deliveryFee ? `<small>Envío: ${money(o.deliveryFee)}</small>` : ''}${window.vivaPayInfo?.(o) || ''}${o.note ? `<small>✎ ${esc(o.note)}</small>` : ''}<button type="button" class="text-btn web-track-btn" data-track-link="${esc(o.id)}">🔗 Link del cliente</button></div>`;
   }
   function refreshOrders() {
     const root = $('#orders'),
@@ -1678,7 +1678,7 @@
             .map(o =>
               archive
                 ? `<article class="ticket v7-compact-ticket"><b>#${esc(o.id)}</b><span>${esc(o.customerName || 'Cliente ocasional')}</span></article>`
-                : `<article class="ticket ${st === 'ready' ? 'ready-ticket' : ''}"><small>#${o.id} · ${esc(o.date || '')} ${esc(o.time || '')}</small><h4>${esc(o.customerName || 'Cliente ocasional')}</h4>${webInfo(o)}${(o.items || []).map(i => `<p>${i.qty} × ${esc(i.name)}</p>`).join('')}<div class="ticket-foot"><b>${money(o.total)}</b><div class="ticket-actions"><button class="small-btn order-edit-btn" data-edit-order="${o.id}">Editar</button>${st === 'received' ? `<button class="small-btn" data-order-next="preparing" data-id="${o.id}">Preparar</button>` : st === 'preparing' ? `<button class="small-btn ready-action" data-order-next="ready" data-id="${o.id}">Listo para recoger</button>` : `<button class="small-btn dark" data-order-next="delivered" data-id="${o.id}">Entregado</button>`}<button class="small-btn danger" data-order-next="cancelled" data-id="${o.id}">Cancelar</button></div></div></article>`,
+                : `<article class="ticket ${st === 'ready' ? 'ready-ticket' : ''}"><small>#${o.id} · ${esc(o.date || '')} ${esc(o.time || '')}</small><h4>${esc(o.customerName || 'Cliente ocasional')}</h4>${webInfo(o)}${(o.items || []).map(i => `<p>${i.qty} × ${esc(i.name)}</p>`).join('')}<div class="ticket-foot"><b>${money(o.total)}</b><div class="ticket-actions"><button class="small-btn order-edit-btn" data-edit-order="${o.id}">Editar</button>${st === 'received' && window.vivaPayBlocks?.(o) ? '' : st === 'received' ? `<button class="small-btn" data-order-next="preparing" data-id="${o.id}">Preparar</button>` : st === 'preparing' ? `<button class="small-btn ready-action" data-order-next="ready" data-id="${o.id}">Listo para recoger</button>` : `<button class="small-btn dark" data-order-next="delivered" data-id="${o.id}">Entregado</button>`}<button class="small-btn danger" data-order-next="cancelled" data-id="${o.id}">Cancelar</button></div></div></article>`,
             )
             .join('') || '<p class="empty-state">Sin pedidos en esta etapa.</p>'
         }</div>`;

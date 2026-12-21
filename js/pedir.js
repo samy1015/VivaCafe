@@ -1,6 +1,6 @@
 /* VIVA CAFÉ · Página pública para que el cliente haga su pedido (por link o por QR de mesa).
    No usa sesión ni guarda nada en el navegador: lee la carta y envía el pedido mediante
-   las funciones de supabase/pedidos-clientes.sql. */
+   las funciones de supabase/pedidos-clientes.sql y supabase/delivery.sql. */
 (() => {
   'use strict';
   const app = document.getElementById('app');
@@ -30,7 +30,21 @@
     view = 'menu', // menu | cart
     sending = false,
     trackTimer = null,
-    form = { mode: 'Recojo', name: '', phone: '', address: '', note: '' };
+    config = { delivery: null, methods: [] }, // zonas de envío y formas de pago activas
+    picker = null, // mapa del punto de entrega
+    form = {
+      mode: 'Recojo',
+      name: '',
+      phone: '',
+      address: '',
+      reference: '',
+      note: '',
+      point: null,
+      payMethod: '',
+      payWhen: '',
+    };
+  // El mapa vive en un elemento propio: así no se reinicia cada vez que se redibuja el formulario.
+  const mapBox = Object.assign(document.createElement('div'), { className: 'map-box' });
 
   async function rpc(name, body) {
     let r;
@@ -69,6 +83,24 @@
     [...cart].map(([id, qty]) => ({ p: productById(id), qty })).filter(l => l.p && l.qty > 0);
   const cartCount = () => cartLines().reduce((s, l) => s + l.qty, 0);
   const cartTotal = () => cartLines().reduce((s, l) => s + l.qty * Number(l.p.price || 0), 0);
+
+  // Envío según la distancia en línea recta al café.
+  function delivery() {
+    if (table || form.mode !== 'Delivery' || !config.delivery) return { needed: false, fee: 0 };
+    if (!form.point)
+      return { needed: true, fee: null, text: 'Marca el punto de entrega para calcular el envío.' };
+    const km = VivaMapa.distanceKm(config.delivery, form.point),
+      fee = VivaMapa.feeFor(km, config.delivery.tiers);
+    return fee == null
+      ? {
+          needed: true,
+          fee: null,
+          bad: true,
+          text: `Estás a ${km.toFixed(1)} km: fuera de nuestra zona de delivery.`,
+        }
+      : { needed: true, fee, text: `Envío: ${money(fee)} · a ${km.toFixed(1)} km del café` };
+  }
+  const grandTotal = () => cartTotal() + (delivery().fee || 0);
 
   function setQty(id, qty) {
     qty = Math.max(0, Math.min(50, qty));
@@ -135,6 +167,48 @@
     }`;
   }
 
+  const radios = (name, title, options) =>
+    `<fieldset><legend>${title}</legend><div class="modes">${options
+      .map(
+        ([value, label]) =>
+          `<label><input type="radio" name="${name}" value="${value}" ${form[name] === value ? 'checked' : ''}><div>${label}</div></label>`,
+      )
+      .join('')}</div></fieldset>`;
+
+  // Envío, total y botón: se actualizan sin redibujar el formulario al mover el pin.
+  function updateTotals() {
+    const d = delivery(),
+      put = (id, text) => document.getElementById(id) && (document.getElementById(id).textContent = text);
+    put('sumFee', d.fee == null ? 'Por calcular' : money(d.fee));
+    put('sumTotal', money(grandTotal()));
+    put('sendBtn', sending ? 'Enviando…' : `Enviar pedido · ${money(grandTotal())}`);
+    put('feeLine', d.text || '');
+    document.getElementById('feeLine')?.classList.toggle('bad', Boolean(d.bad));
+  }
+
+  async function showMap() {
+    const slot = document.getElementById('mapSlot');
+    if (!slot) return;
+    slot.replaceWith(mapBox);
+    if (picker) return picker.refresh?.();
+    picker = {}; // en camino
+    try {
+      picker = await VivaMapa.picker(mapBox, {
+        center: config.delivery,
+        point: form.point,
+        onPick: p => {
+          form.point = p;
+          const warning = app.querySelector('.error');
+          if (warning) warning.hidden = true; // ya no aplica «Marca en el mapa…»
+          updateTotals();
+        },
+      });
+    } catch (err) {
+      picker = null;
+      mapBox.textContent = err.message;
+    }
+  }
+
   function renderCart(error = '') {
     const lines = cartLines();
     if (!lines.length) {
@@ -143,27 +217,46 @@
     }
     const modeFields = table
       ? `<label><span>Tu nombre (opcional)</span><input id="fName" maxlength="60" autocomplete="name" value="${esc(form.name)}" placeholder="Para llamarte cuando esté listo"></label>`
-      : `<fieldset><legend>¿Cómo lo quieres?</legend><div class="modes">${['Recojo', 'Delivery']
-          .map(
-            m =>
-              `<label><input type="radio" name="mode" value="${m}" ${form.mode === m ? 'checked' : ''}><div>${m === 'Recojo' ? 'Recojo en el local' : 'Delivery'}</div></label>`,
-          )
-          .join('')}</div></fieldset>
+      : `${radios('mode', '¿Cómo lo quieres?', [['Recojo', 'Recojo en el local'], ...(config.delivery ? [['Delivery', 'Delivery']] : [])])}
          <label><span>Tu nombre</span><input id="fName" maxlength="60" autocomplete="name" value="${esc(form.name)}" required></label>
          <label><span>Celular</span><input id="fPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" value="${esc(form.phone)}" placeholder="Ej. 987 654 321" required></label>
          ${
            form.mode === 'Delivery'
-             ? `<label><span>Dirección de entrega</span><input id="fAddress" maxlength="200" autocomplete="street-address" value="${esc(form.address)}" placeholder="Calle, número, referencia" required></label><p class="hint">El costo del delivery te lo confirmará el café.</p>`
+             ? `<label><span>Dirección de entrega</span><input id="fAddress" maxlength="200" autocomplete="street-address" value="${esc(form.address)}" placeholder="Calle, número, piso" required></label>
+                <label><span>Referencia (opcional)</span><input id="fReference" maxlength="200" value="${esc(form.reference)}" placeholder="Ej. frente al parque"></label>
+                <fieldset><legend>Punto de entrega</legend><button type="button" class="copy-btn locate-btn" data-locate>📍 Usar mi ubicación</button><div id="mapSlot"></div>
+                <p class="hint">Toca el mapa o arrastra el pin hasta tu puerta.</p><p id="feeLine" class="fee-line" aria-live="polite"></p></fieldset>`
+             : ''
+         }
+         ${
+           config.methods.length
+             ? radios(
+                 'payMethod',
+                 '¿Cómo vas a pagar?',
+                 [
+                   ['yape', 'Yape'],
+                   ['transferencia', 'Transferencia'],
+                 ].filter(([v]) => config.methods.includes(v)),
+               ) +
+               radios('payWhen', '¿Cuándo pagas?', [
+                 ['antes', 'Ahora'],
+                 ['al_recibir', 'Al recibir'],
+               ]) +
+               '<p class="hint">Si pagas ahora, al enviar el pedido verás a dónde pagar y podrás subir la captura.</p>'
              : ''
          }`;
     app.innerHTML = `<div class="sheet"><div class="page"><div class="sheet-head"><button type="button" class="back-btn" data-close-cart aria-label="Volver a la carta">←</button><h2>Mi pedido${table ? ` · Mesa ${esc(table)}` : ''}</h2></div>
       ${lines.map(l => `<div class="line"><span><b>${esc(l.p.name)}</b><small>${money(l.p.price)} c/u</small></span>${stepper(l.p.id, l.qty)}</div>`).join('')}
-      <div class="total"><span>Total</span><span>${money(cartTotal())}</span></div>
+      ${delivery().needed ? `<div class="sum-row"><span>Productos</span><span>${money(cartTotal())}</span></div><div class="sum-row"><span>Envío</span><span id="sumFee"></span></div>` : ''}
+      <div class="total"><span>Total</span><span id="sumTotal"></span></div>
       <form id="orderForm" novalidate>${modeFields}
         <label><span>Comentario (opcional)</span><textarea id="fNote" maxlength="300" placeholder="Ej. sin azúcar, leche deslactosada…">${esc(form.note)}</textarea></label>
         ${error ? `<div class="error" role="alert">${esc(error)}</div>` : ''}
-        <button class="send-btn" type="submit" ${sending ? 'disabled' : ''}>${sending ? 'Enviando…' : `Enviar pedido · ${money(cartTotal())}`}</button>
+        <button class="send-btn" id="sendBtn" type="submit" ${sending ? 'disabled' : ''}></button>
       </form></div></div>`;
+    updateTotals();
+    showMap();
+    if (error) app.querySelector('.error').scrollIntoView({ block: 'center' });
   }
 
   function render() {
@@ -177,8 +270,12 @@
     form.note = v('fNote');
     if (!table) {
       form.phone = v('fPhone');
-      if (document.getElementById('fAddress')) form.address = v('fAddress');
-      form.mode = document.querySelector('input[name="mode"]:checked')?.value || form.mode;
+      if (document.getElementById('fAddress')) {
+        form.address = v('fAddress');
+        form.reference = v('fReference');
+      }
+      for (const name of ['mode', 'payMethod', 'payWhen'])
+        form[name] = document.querySelector(`input[name="${name}"]:checked`)?.value || form[name];
     }
   }
 
@@ -187,6 +284,11 @@
     if (form.name.trim().length < 2) return 'Escribe tu nombre.';
     if (!/^[0-9 +()-]{6,20}$/.test(form.phone.trim())) return 'Escribe un número de celular válido.';
     if (form.mode === 'Delivery' && form.address.trim().length < 5) return 'Escribe la dirección de entrega.';
+    const d = delivery();
+    if (d.needed && d.fee == null)
+      return d.bad ? `${d.text} Puedes elegir recojo en el local.` : 'Marca en el mapa el punto de entrega.';
+    if (config.methods.length && !form.payMethod) return 'Elige cómo vas a pagar.';
+    if (config.methods.length && !form.payWhen) return 'Elige si pagas ahora o al recibir.';
     return '';
   }
 
@@ -198,30 +300,46 @@
     sending = true;
     renderCart();
     try {
-      const id = await rpc('viva_place_order', {
+      const isDelivery = !table && form.mode === 'Delivery';
+      const code = await rpc('viva_crear_pedido', {
         p: {
           mode: table ? 'En local' : form.mode,
           table,
           name: form.name.trim(),
           phone: table ? '' : form.phone.trim(),
-          address: !table && form.mode === 'Delivery' ? form.address.trim() : '',
+          address: isDelivery ? form.address.trim() : '',
+          reference: isDelivery ? form.reference.trim() : '',
+          lat: isDelivery ? form.point.lat : null,
+          lng: isDelivery ? form.point.lng : null,
           note: form.note.trim(),
+          payMethod: table ? '' : form.payMethod,
+          payWhen: table ? '' : form.payWhen,
+          total: Number(grandTotal().toFixed(2)),
           items: cartLines().map(l => ({ id: l.p.id, qty: l.qty })),
         },
       });
       cart.clear();
       form.note = '';
       sending = false;
-      // El número de seguimiento va en la dirección: al recargar se sigue viendo el estado.
-      location.hash = 'pedido=' + id;
+      view = 'menu';
+      location.href = trackUrl(code);
     } catch (err) {
       sending = false;
-      renderCart(err.message);
-      if (/ya no está disponible/.test(err.message)) loadMenu(true);
+      // Si cambió la carta, un precio o el envío, se actualiza antes de mostrar el aviso.
+      if (/ya no está disponible|precios cambiaron|delivery/.test(err.message)) await loadMenu(true);
+      if (form.mode === 'Delivery' && !config.delivery) form.mode = 'Recojo';
+      if (cartLines().length) renderCart(err.message);
+      else render();
     }
   }
 
-  // ---------- Seguimiento del pedido ----------
+  // Página de seguimiento: /pedido/CODIGO, o pedido.html?c=CODIGO donde no hay direcciones cortas.
+  function trackUrl(code) {
+    const short = location.protocol === 'https:' && !location.hostname.endsWith('github.io');
+    return new URL(short ? `pedido/${code}` : `pedido.html?c=${code}`, location.href).href;
+  }
+
+  // ---------- Seguimiento de los pedidos anteriores a delivery.sql (enlaces ya enviados) ----------
   const STEPS = ['received', 'preparing', 'ready', 'delivered'];
   function renderTracker(status) {
     const s = status?.state || 'pending';
@@ -271,7 +389,10 @@
   // ---------- Carga y navegación ----------
   async function loadMenu(silent = false) {
     try {
-      menu = (await rpc('viva_public_menu', {})) || { categories: [], products: [] };
+      const [newMenu, newConfig] = await Promise.all([rpc('viva_public_menu'), rpc('viva_config_publica')]);
+      menu = newMenu || { categories: [], products: [] };
+      config = { delivery: newConfig?.delivery || null, methods: newConfig?.methods || [] };
+      if (config.methods.length === 1) form.payMethod = config.methods[0];
       menu.products = (menu.products || []).filter(p => p && p.id != null && p.name);
       menu.categories = menu.categories || [];
       // Se quitan del carrito los productos que ya no están en la carta.
@@ -319,6 +440,14 @@
       readForm();
       view = 'menu';
       renderMenu();
+    } else if (t.hasAttribute('data-locate')) {
+      t.disabled = true;
+      Promise.resolve(picker?.locate?.())
+        .catch(err => {
+          const line = document.getElementById('feeLine');
+          if (line) line.textContent = err.message;
+        })
+        .finally(() => (t.disabled = false));
     } else if (t.hasAttribute('data-new-order')) {
       history.replaceState(null, '', location.pathname + location.search);
       route();
@@ -345,7 +474,7 @@
     if (e.target.name === 'mode') {
       readForm();
       renderCart();
-    }
+    } else if (e.target.type === 'radio') readForm();
   });
   app.addEventListener('submit', e => {
     e.preventDefault();

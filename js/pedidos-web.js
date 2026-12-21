@@ -28,8 +28,11 @@
   const digits = s => String(s || '').replace(/\D/g, '');
 
   // ---------- Recepción de pedidos ----------
+  const OLD_PULL_MS = 60000;
   let busy = false,
-    timer = null;
+    timer = null,
+    lastOldPull = 0,
+    paySince = null; // última novedad de pagos recibida
 
   function chime() {
     try {
@@ -76,7 +79,8 @@
       qty: Number(x.qty || 1),
       price: Number(x.price || 0),
     }));
-    const productTotal = items.reduce((s, x) => s + x.qty * x.price, 0);
+    const productTotal = items.reduce((s, x) => s + x.qty * x.price, 0),
+      deliveryFee = Number(d.deliveryFee || 0);
     return {
       newCustomer,
       order: {
@@ -85,8 +89,8 @@
         customerName: customer?.name || d.name || (d.table ? `Mesa ${d.table}` : 'Cliente web'),
         items,
         productTotal,
-        total: productTotal,
-        deliveryFee: 0,
+        total: productTotal + deliveryFee,
+        deliveryFee,
         mode: ['En local', 'Recojo', 'Delivery'].includes(d.mode) ? d.mode : 'Recojo',
         state: 'received',
         date: localDay(created),
@@ -97,8 +101,43 @@
         phone: phone || null,
         address: d.address || null,
         note: d.note || null,
+        // Solo en los pedidos con código (supabase/delivery.sql)
+        ...(d.code
+          ? {
+              code: d.code,
+              reference: d.reference || null,
+              lat: d.lat ?? null,
+              lng: d.lng ?? null,
+              payMethod: d.payMethod || null,
+              payWhen: d.payWhen || null,
+              payStatus: d.payStatus || 'pendiente',
+            }
+          : {}),
       },
     };
+  }
+
+  // Trae los comprobantes nuevos y los pagos revisados desde otro equipo.
+  async function pullPayments() {
+    const rows = (await window.VivaDB.rpc('viva_cambios_pagos', { p_desde: paySince })) || [];
+    if (!rows.length) return;
+    const orders = read('orders', []),
+      byId = new Map(orders.filter(o => o.webId).map(o => [o.webId, o])),
+      arrived = [];
+    let changed = false;
+    rows.forEach(r => {
+      const o = byId.get(r.web_id);
+      if (!o || o.payStatus === r.pay_status) return;
+      if (r.pay_status === 'en_revision') arrived.push(o);
+      o.payStatus = r.pay_status;
+      changed = true;
+    });
+    if (changed) write('orders', orders);
+    paySince = rows[rows.length - 1].updated_at;
+    if (arrived.length) {
+      chime();
+      notify(`Comprobante por verificar: pedido ${arrived.map(o => '#' + o.id).join(', ')}.`);
+    }
   }
 
   async function pull() {
@@ -107,8 +146,23 @@
     if (!busy && window.VivaDB?.rpc) {
       busy = true;
       try {
-        const rows = (await window.VivaDB.rpc('viva_claim_web_orders')) || [];
-        if (rows.length) {
+        // Pedidos con código (delivery.sql) y, cada minuto, los de una página antigua que siga abierta.
+        const sources = [['viva_tomar_pedidos', 'viva_terminar_pedidos']];
+        if (Date.now() - lastOldPull > OLD_PULL_MS) {
+          lastOldPull = Date.now();
+          sources.push(['viva_claim_web_orders', 'viva_finish_web_orders']);
+        }
+        for (const [take, finish] of sources) {
+          let rows;
+          try {
+            rows = (await window.VivaDB.rpc(take)) || [];
+          } catch (err) {
+            // Falta ejecutar ese SQL: se sigue con el otro y se reintenta con calma.
+            if (err.status !== 404 && err.code !== 'PGRST202') throw err;
+            next = MISSING_SQL_RETRY_MS;
+            continue;
+          }
+          if (!rows.length) continue;
           const orders = read('orders', []),
             customers = read('customers', []),
             known = new Set(orders.map(o => o.webId).filter(Boolean)),
@@ -134,7 +188,7 @@
           // Solo se marcan como recibidos cuando ya quedaron guardados en Pedidos. Si no,
           // en un minuto se vuelven a tomar y no se duplican (se reconocen por webId).
           if (!window.VivaDB.pendingCount())
-            await window.VivaDB.rpc('viva_finish_web_orders', { ids: rows.map(r => r.web_id) });
+            await window.VivaDB.rpc(finish, { ids: rows.map(r => r.web_id) });
           if (added.length) {
             chime();
             notify(
@@ -144,9 +198,9 @@
             );
           }
         }
-      } catch (err) {
-        // Falta ejecutar supabase/pedidos-clientes.sql: se reintenta con calma.
-        if (err.status === 404 || err.code === 'PGRST202') next = MISSING_SQL_RETRY_MS;
+        if (next === POLL_MS) await pullPayments();
+      } catch {
+        // Sin conexión: se vuelve a intentar en la siguiente vuelta.
       } finally {
         busy = false;
       }
@@ -267,7 +321,11 @@
   }
 
   // ---------- Link de seguimiento de un pedido (por si el cliente lo pierde) ----------
-  const trackUrl = o => customerUrl(o.table) + '#pedido=' + o.webId;
+  const trackUrl = o => {
+    if (!o.code) return customerUrl(o.table) + '#pedido=' + o.webId; // pedidos anteriores
+    const short = location.protocol === 'https:' && !location.hostname.endsWith('github.io');
+    return new URL(short ? `pedido/${o.code}` : `pedido.html?c=${o.code}`, location.href).href;
+  };
   // Número para WhatsApp: si tiene 9 dígitos y empieza con 9 (celular de Perú), se antepone 51.
   const waNumber = phone => {
     const d = digits(phone);
@@ -304,9 +362,154 @@
     };
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest?.('[data-track-link]');
+    const b = e.target.closest?.('[data-track-link]'),
+      pay = e.target.closest?.('[data-pay-review]');
     if (b) openTrackModal(b.dataset.trackLink);
+    if (pay) openPayModal(pay.dataset.payReview);
   });
+
+  // ---------- Pagos ----------
+  const PAY_NAMES = { yape: 'Yape', transferencia: 'Transferencia' };
+  const myRole = () => window.VivaDB?.user?.role;
+  const canReviewPay = () => ['gerente', 'supervisor'].includes(myRole());
+  const money = n => 'S/ ' + Number(n || 0).toFixed(2);
+
+  // Si el cliente paga antes, no se prepara hasta verificar el pago.
+  window.vivaPayBlocks = o => o.payWhen === 'antes' && o.payStatus !== 'verificado';
+  // Etiqueta de pago en la tarjeta del pedido (la usa js/v5.js).
+  window.vivaPayInfo = o => {
+    if (!o.payMethod) return '';
+    const method = PAY_NAMES[o.payMethod] || '';
+    const [text, kind] = {
+      verificado: [`Pagado · ${method}`, 'ok'],
+      en_revision: [`Comprobante por verificar · ${method}`, 'warn'],
+      rechazado: [`Comprobante rechazado · ${method}`, 'bad'],
+    }[o.payStatus] || [
+      o.payWhen === 'antes' ? `Esperando pago · ${method}` : `Paga al recibir · ${method}`,
+      '',
+    ];
+    return `<span class="web-order-tag pay-tag ${kind}">${esc(text)}</span>${o.payStatus !== 'verificado' ? `<button type="button" class="text-btn web-track-btn" data-pay-review="${esc(o.id)}">Revisar pago</button>` : ''}`;
+  };
+
+  async function openPayModal(orderId) {
+    const o = read('orders', []).find(x => String(x.id) === String(orderId));
+    if (!o?.webId) return;
+    let image = null;
+    try {
+      image = await window.VivaDB.rpc('viva_ver_comprobante', { p_id: o.webId });
+    } catch (err) {
+      return notify('No se pudo cargar el comprobante: ' + err.message);
+    }
+    window.openForm(
+      `Pago del pedido #${o.id}`,
+      `<div class="web-link-modal"><section><p><b>${esc(o.customerName)}</b> · ${esc(PAY_NAMES[o.payMethod])} · <b>${money(o.total)}</b></p>
+        ${image ? `<img class="pay-proof" src="${esc(image)}" alt="Comprobante de pago del pedido #${esc(o.id)}">` : '<p>El cliente todavía no sube su captura.</p>'}
+        ${
+          canReviewPay()
+            ? `<p>Confirma en tu Yape o banco que el dinero llegó antes de marcarlo: una captura se puede falsificar.</p>
+               <div class="web-link-row"><button type="button" class="primary-btn" data-pay-ok>Pago verificado</button>${image ? '<button type="button" class="small-btn danger" data-pay-no>Rechazar captura</button>' : ''}</div>`
+            : '<p>Solo el Gerente o el Supervisor pueden verificar pagos.</p>'
+        }</section></div>`,
+      'Cerrar',
+      () => window.closeModal?.(),
+    );
+    const decide = async ok => {
+      const buttons = document.querySelectorAll('[data-pay-ok],[data-pay-no]');
+      buttons.forEach(b => (b.disabled = true));
+      try {
+        const status = await window.VivaDB.rpc('viva_revisar_pago', { p_id: o.webId, p_ok: ok }),
+          orders = read('orders', []),
+          current = orders.find(x => x.webId === o.webId);
+        if (current) {
+          current.payStatus = status;
+          write('orders', orders);
+        }
+        window.closeModal?.();
+        notify(
+          ok ? `Pago del pedido #${o.id} verificado.` : 'Captura rechazada. El cliente podrá subir otra.',
+        );
+      } catch (err) {
+        buttons.forEach(b => (b.disabled = false));
+        notify('No se pudo guardar: ' + err.message);
+      }
+    };
+    $('[data-pay-ok]')?.addEventListener('click', () => decide(true));
+    $('[data-pay-no]')?.addEventListener('click', () => decide(false));
+  }
+
+  // ---------- Configuración de delivery y cobros (solo Gerente) ----------
+  async function openConfigModal() {
+    let c;
+    try {
+      c = (await window.VivaDB.rpc('viva_config_panel')) || {};
+    } catch (err) {
+      return notify(
+        err.status === 404
+          ? 'Falta ejecutar supabase/delivery.sql en Supabase.'
+          : 'No se pudo cargar: ' + err.message,
+      );
+    }
+    let point = Number.isFinite(c.lat) && Number.isFinite(c.lng) ? { lat: c.lat, lng: c.lng } : null;
+    const tierRow = (t = {}) =>
+      `<div class="tier-row"><label>Hasta (km)<input type="number" min="0.1" step="0.1" data-km value="${esc(t.km ?? '')}"></label><label>Precio (S/)<input type="number" min="0" step="0.5" data-price value="${esc(t.price ?? '')}"></label><button type="button" class="small-btn danger" data-tier-del aria-label="Quitar este precio">✕</button></div>`;
+    const field = (id, label, value, extra = '') =>
+      `<label>${label}<input id="${id}" value="${esc(value || '')}" ${extra}></label>`;
+    window.openForm(
+      'Delivery y cobros',
+      `<div class="web-link-modal">
+        <section><h4>Delivery</h4><label class="check-row"><input type="checkbox" id="cfgActive" ${c.active ? 'checked' : ''}> Aceptar pedidos con delivery</label>
+          <p>Marca dónde está el café: desde ahí se mide la distancia en línea recta.</p>
+          <button type="button" class="small-btn" id="cfgLocate">📍 Estoy en el café: usar mi ubicación</button><div id="cfgMap" class="cfg-map"></div></section>
+        <section><h4>Precio por distancia</h4><p>Se cobra el primer precio que alcance. Más lejos del último, no hay delivery.</p>
+          <div id="cfgTiers">${(c.tiers?.length ? c.tiers : [{}]).map(tierRow).join('')}</div><button type="button" class="small-btn" id="cfgAddTier">＋ Agregar distancia</button></section>
+        <section><h4>Yape</h4><p>Deja vacío lo que no uses: esa forma de pago no se mostrará.</p>${field('cfgYape', 'Número', c.yape?.number, 'inputmode="tel" maxlength="20"')}${field('cfgYapeName', 'A nombre de', c.yape?.name, 'maxlength="80"')}</section>
+        <section><h4>Transferencia</h4>${field('cfgBank', 'Banco', c.bank?.bank, 'maxlength="40"')}${field('cfgAccount', 'Número de cuenta', c.bank?.account, 'maxlength="40"')}${field('cfgCci', 'CCI', c.bank?.cci, 'maxlength="40"')}${field('cfgBankName', 'A nombre de', c.bank?.name, 'maxlength="80"')}</section>
+      </div>`,
+      'Guardar',
+      async () => {
+        const tiers = [...document.querySelectorAll('.tier-row')]
+          .map(r => [r.querySelector('[data-km]').value, r.querySelector('[data-price]').value])
+          .filter(([km, price]) => km !== '' || price !== '');
+        if (tiers.some(([km, price]) => km === '' || price === '' || Number(km) <= 0 || Number(price) < 0))
+          return notify('Completa la distancia y el precio de cada fila.');
+        const v = id => document.getElementById(id).value.trim();
+        try {
+          await window.VivaDB.rpc('viva_guardar_config', {
+            p: {
+              active: $('#cfgActive').checked,
+              lat: point?.lat ?? null,
+              lng: point?.lng ?? null,
+              tiers: tiers.map(([km, price]) => ({ km: Number(km), price: Number(price) })),
+              yape: { number: v('cfgYape'), name: v('cfgYapeName') },
+              bank: {
+                bank: v('cfgBank'),
+                account: v('cfgAccount'),
+                cci: v('cfgCci'),
+                name: v('cfgBankName'),
+              },
+            },
+          });
+          window.closeModal?.();
+          notify('Delivery y cobros guardados.');
+        } catch (err) {
+          notify(err.message);
+        }
+      },
+    );
+    $('#cfgAddTier').onclick = () => $('#cfgTiers').insertAdjacentHTML('beforeend', tierRow());
+    $('#cfgTiers').onclick = e => e.target.closest('[data-tier-del]')?.closest('.tier-row').remove();
+    try {
+      const map = await window.VivaMapa.picker($('#cfgMap'), {
+        center: { lat: -12.0464, lng: -77.0428 }, // solo el punto de partida del mapa
+        point,
+        zoom: point ? 16 : 12,
+        onPick: p => (point = p),
+      });
+      $('#cfgLocate').onclick = () => map.locate().catch(err => notify(err.message));
+    } catch (err) {
+      notify(err.message);
+    }
+  }
 
   function addButton() {
     const newBtn = $('#newOrderBtn');
@@ -318,6 +521,14 @@
     b.textContent = 'Link y QR para clientes';
     b.onclick = openLinkModal;
     newBtn.before(b);
+    if (myRole() !== 'gerente') return;
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = 'small-btn web-link-btn';
+    c.id = 'deliveryConfigBtn';
+    c.textContent = 'Delivery y cobros';
+    c.onclick = openConfigModal;
+    b.before(c);
   }
 
   addButton();
