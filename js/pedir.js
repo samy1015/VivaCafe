@@ -15,11 +15,18 @@
       c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
     );
   const money = n => 'S/ ' + Number(n || 0).toFixed(2);
+  // Para buscar sin importar mayúsculas ni tildes («cafe» encuentra «Café»).
+  const plain = s =>
+    String(s ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
   const upper = s => String(s ?? '').toLocaleUpperCase('es');
 
   let menu = { categories: [], products: [] },
     cart = new Map(), // id del producto → cantidad
     activeCat = 'TODOS',
+    query = '', // texto del buscador
     view = 'menu', // menu | cart
     sending = false,
     trackTimer = null,
@@ -73,7 +80,7 @@
     `<span class="stepper"><button type="button" data-dec="${esc(id)}" aria-label="Quitar uno">−</button><b>${qty}</b><button type="button" data-inc="${esc(id)}" aria-label="Agregar uno">+</button></span>`;
 
   function header() {
-    return `<header class="top"><div class="brand"><div><h1>VIVA CAFÉ</h1><small>${table ? 'Pide desde tu mesa' : 'Haz tu pedido'}</small></div>${table ? `<span class="table-pill">Mesa ${esc(table)}</span>` : ''}</div>${chips()}</header>`;
+    return `<header class="top"><div class="brand"><div><h1>VIVA CAFÉ</h1><small>${table ? 'Pide desde tu mesa' : 'Haz tu pedido'}</small></div>${table ? `<span class="table-pill">Mesa ${esc(table)}</span>` : ''}</div><input id="menuSearch" class="search" type="search" enterkeyhint="search" autocomplete="off" aria-label="Buscar en la carta" placeholder="Buscar en la carta…" value="${esc(query)}">${chips()}</header>`;
   }
 
   // Solo las categorías que tienen productos, en el orden de la carta.
@@ -101,16 +108,27 @@
     return `<article class="item">${img}<div><h3>${esc(p.name)}</h3>${p.desc ? `<p>${esc(p.desc)}</p>` : '<p></p>'}<div class="item-foot"><span class="price">${money(p.price)}</span>${qty ? stepper(p.id, qty) : `<button type="button" class="add-btn" data-inc="${esc(p.id)}">Agregar</button>`}</div></div></article>`;
   }
 
-  function renderMenu() {
+  // Productos de la categoría elegida o, si hay texto en el buscador, los que coinciden en toda la carta.
+  function menuList() {
+    const words = plain(query).split(/\s+/).filter(Boolean);
+    const matches = p => {
+      const text = plain(`${p.name} ${p.category} ${p.desc || ''}`);
+      return words.every(w => text.includes(w));
+    };
     const cats = activeCat === 'TODOS' ? usedCategories() : [activeCat];
     const body = cats
       .map(c => {
-        const list = menu.products.filter(p => p.category === c);
+        const list = menu.products.filter(p => p.category === c && matches(p));
         return list.length ? `<h2 class="cat-title">${esc(upper(c))}</h2>${list.map(itemCard).join('')}` : '';
       })
       .join('');
+    if (body) return body;
+    return `<p class="muted-note">${words.length ? `No encontramos «${esc(query.trim())}» en la carta.` : 'Por ahora no hay productos en la carta.'}</p>`;
+  }
+
+  function renderMenu() {
     const n = cartCount();
-    app.innerHTML = `<div class="page">${header()}${body || '<p class="muted-note">Por ahora no hay productos en la carta.</p>'}</div>${
+    app.innerHTML = `<div class="page">${header()}<div id="menuList" aria-live="polite">${menuList()}</div></div>${
       n
         ? `<div class="cart-bar"><button type="button" data-open-cart><span><span class="count">${n}</span>Ver mi pedido</span><span>${money(cartTotal())}</span></button></div>`
         : ''
@@ -274,6 +292,7 @@
       track(id);
     } else {
       view = 'menu';
+      query = '';
       if (menu.products.length) render();
       else loadMenu();
     }
@@ -284,6 +303,7 @@
     if (!t) return;
     if (t.dataset.cat) {
       activeCat = t.dataset.cat;
+      query = '';
       renderMenu();
       window.scrollTo({ top: 0 });
     } else if (t.dataset.inc != null || t.dataset.dec != null) {
@@ -306,6 +326,20 @@
       app.innerHTML = '<div class="center-msg">Cargando la carta…</div>';
       loadMenu();
     }
+  });
+  // Al escribir solo se redibuja la lista, para no perder el cursor del buscador.
+  app.addEventListener('input', e => {
+    if (e.target.id !== 'menuSearch') return;
+    query = e.target.value;
+    if (activeCat !== 'TODOS') {
+      activeCat = 'TODOS';
+      app.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c.dataset.cat === activeCat));
+    }
+    document.getElementById('menuList').innerHTML = menuList();
+    window.scrollTo({ top: 0 });
+  });
+  app.addEventListener('keydown', e => {
+    if (e.target.id === 'menuSearch' && e.key === 'Enter') e.target.blur(); // cierra el teclado del celular
   });
   app.addEventListener('change', e => {
     if (e.target.name === 'mode') {
