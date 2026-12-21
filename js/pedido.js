@@ -206,6 +206,21 @@
       <label class="${p.status === 'en_revision' ? 'ghost-btn' : 'send-btn'} upload-btn">${uploading ? 'Subiendo…' : p.status === 'en_revision' ? 'Cambiar captura' : 'Subir captura del pago'}<input type="file" id="proof" accept="image/*" ${uploading ? 'disabled' : ''}></label></div>`;
   }
 
+  // Botón para recibir los avisos del pedido por WhatsApp (abre el chat con el bot y el código escrito).
+  let waNumber = '';
+  rpc('viva_wa_publico', {})
+    .then(d => {
+      waNumber = String(d?.numero || '').replace(/\D/g, '');
+      if (waNumber && order && !uploading) render();
+    })
+    .catch(() => {}); // sin bot configurado no se muestra
+  function waCard(o) {
+    if (!waNumber || o.mode === 'En local' || ['delivered', 'cancelled'].includes(o.state)) return '';
+    const text = `Hola, quiero recibir avisos de mi pedido ${o.code}`;
+    return `<div class="card wa-card"><h3>Avisos por WhatsApp</h3><p>Te escribimos cuando tu pedido cambie. Toca el botón y envía el mensaje tal como aparece.</p>
+      <a class="send-btn wa-alert-btn" href="https://wa.me/${waNumber}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Recibir avisos por WhatsApp</a></div>`;
+  }
+
   function render() {
     const o = order,
       h = headline(o);
@@ -215,6 +230,7 @@
       ${tripCard()}
       ${o.state === 'cancelled' ? '' : timeline(o)}
       ${payCard(o)}
+      ${waCard(o)}
       <div class="card"><h3>${o.firstName ? `Pedido de ${esc(o.firstName)}` : 'Tu pedido'}</h3>
         ${o.items.map(i => `<div class="line"><span><b>${esc(i.qty)} × ${esc(i.name)}</b></span><span>${money(i.qty * i.price)}</span></div>`).join('')}
         ${o.mode === 'Delivery' ? `<div class="sum-row"><span>Envío</span><span>${money(o.deliveryFee)}</span></div>` : ''}

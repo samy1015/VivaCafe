@@ -7,6 +7,12 @@
   const cfg = window.VIVA_DB_CONFIG || {};
   const base = String(cfg.url || '').replace(/\/+$/, '');
   const table = (new URLSearchParams(location.search).get('mesa') || '').trim().slice(0, 10);
+  // Desde el bot de WhatsApp llega ?tel=51987654321: el celular ya aparece escrito.
+  const botPhone = (() => {
+    const t = (new URLSearchParams(location.search).get('tel') || '').replace(/\D/g, '').slice(0, 15);
+    if (/^51\d{9}$/.test(t)) return t.slice(2).replace(/(\d{3})(?=\d)/g, '$1 ');
+    return t.length >= 8 ? '+' + t : '';
+  })();
   const POLL_MS = 5000;
 
   const esc = s =>
@@ -35,7 +41,7 @@
     form = {
       mode: 'Recojo',
       name: '',
-      phone: '',
+      phone: botPhone,
       address: '',
       reference: '',
       note: '',

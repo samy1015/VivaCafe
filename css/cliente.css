@@ -690,3 +690,24 @@ form fieldset {
   text-align: center;
   text-decoration: none;
 }
+
+/* Avisos por WhatsApp (pedido.js) */
+.wa-alert-btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  background: #1f8f4e;
+  margin-top: 10px;
+}
+
+/* Política de privacidad */
+.privacy h3 {
+  margin-top: 18px;
+}
+.privacy ul {
+  padding-left: 20px;
+  line-height: 1.5;
+}
+.privacy p {
+  line-height: 1.5;
+}

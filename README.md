@@ -8,6 +8,7 @@ Panel de gestión de la cafetería y página de pedidos para clientes. Es HTML, 
 | `pedir.html` | Clientes: carta y formulario (`?mesa=4` para una mesa) |
 | `pedido.html` | Clientes: seguimiento de un pedido con su código |
 | `repartidor.html` | Motorizado: enlace privado por pedido |
+| `privacidad.html` | Política de privacidad (la pide Meta para el bot) |
 | `display.html` | Pantalla del local |
 
 ## Instalar
@@ -19,6 +20,7 @@ Panel de gestión de la cafetería y página de pedidos para clientes. Es HTML, 
    3. `pedidos-clientes.sql`
    4. `delivery.sql`
    5. `gps.sql`
+   6. `whatsapp.sql` (bot de WhatsApp; opcional)
 3. En **Authentication → Sign In / Providers → Email**, desactiva «Confirm email».
 4. Copia `js/config.example.js` como `js/config.js` y pon la URL y la clave **publicable** del proyecto. Nunca uses la clave secreta ni `service_role`: ese archivo es público.
 5. Entra al panel como Gerente y abre **Pedidos → Delivery y cobros** para marcar el café en el mapa, poner los precios por distancia y las cuentas de cobro.
@@ -55,11 +57,21 @@ El archivo `_redirects` hace que `/pedido/CODIGO` abra el seguimiento. En GitHub
 - El enlace del motorizado solo muestra ese pedido. Su ubicación se acepta con la ruta iniciada y se borra al entregar o cancelar.
 - Las capturas de pago solo se ven con sesión y se borran a los 90 días.
 - Solo el Gerente cambia las cuentas de cobro.
-- `.env.example` lista los secretos del bot de WhatsApp (todavía no está hecho).
+- Los secretos del bot de WhatsApp van en Supabase → Edge Functions → Secrets, nunca en el código. `.env.example` lista sus nombres.
+
+## Bot de WhatsApp
+
+Con la API oficial de Meta y la función de Supabase `supabase/functions/whatsapp/index.ts`. Responde con botones (sin IA), manda el enlace de la carta y del seguimiento, avisa los cambios del pedido y pasa el chat a una persona cuando el cliente lo pide. Gerente y Supervisor responden desde **WhatsApp** en el panel.
+
+Solo escribe dentro de las 24 horas desde el último mensaje del cliente y se detiene al llegar al límite del mes, para no salir de lo gratuito.
+
+Instalación paso a paso: [docs/guia-whatsapp.md](docs/guia-whatsapp.md).
 
 ## Datos de ejemplo
 
 `supabase/ejemplos.sql` crea cuatro pedidos ficticios para probar el seguimiento, por ejemplo `pedido.html?c=DEMQ3333`. No entran al panel ni a Finanzas, y el archivo explica cómo borrarlos.
+
+`supabase/ejemplos-whatsapp.sql` crea un chat ficticio para ver la sección **WhatsApp** del panel sin conectar Meta. No envía nada.
 
 ## Librerías incluidas (`js/vendor/`)
 
