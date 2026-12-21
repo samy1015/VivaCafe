@@ -1643,7 +1643,7 @@
   function webInfo(o) {
     if (!o.webId) return '';
     const where = o.table ? `Mesa ${esc(o.table)}` : esc(o.mode || '');
-    return `<div class="web-order-info"><span class="web-order-tag">${o.source === 'qr' ? 'QR' : 'Link'} · ${where}</span>${o.phone ? `<small>☎ ${esc(o.phone)}</small>` : ''}${o.address ? `<small>📍 ${esc(o.address)}</small>` : ''}${o.note ? `<small>✎ ${esc(o.note)}</small>` : ''}</div>`;
+    return `<div class="web-order-info"><span class="web-order-tag">${o.source === 'qr' ? 'QR' : 'Link'} · ${where}</span>${o.phone ? `<small>☎ ${esc(o.phone)}</small>` : ''}${o.address ? `<small>📍 ${esc(o.address)}</small>` : ''}${o.note ? `<small>✎ ${esc(o.note)}</small>` : ''}<button type="button" class="text-btn web-track-btn" data-track-link="${esc(o.id)}">🔗 Link del cliente</button></div>`;
   }
   function refreshOrders() {
     const root = $('#orders'),

@@ -4176,3 +4176,12 @@ body {
   width: 100%;
   height: auto;
 }
+.web-track-btn {
+  justify-self: start;
+  padding: 2px 0;
+  font-size: 11px;
+}
+.web-wa-btn {
+  display: inline-block;
+  text-decoration: none;
+}

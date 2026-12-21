@@ -266,6 +266,48 @@
     w.document.close();
   }
 
+  // ---------- Link de seguimiento de un pedido (por si el cliente lo pierde) ----------
+  const trackUrl = o => customerUrl(o.table) + '#pedido=' + o.webId;
+  // Número para WhatsApp: si tiene 9 dígitos y empieza con 9 (celular de Perú), se antepone 51.
+  const waNumber = phone => {
+    const d = digits(phone);
+    return /^9\d{8}$/.test(d) ? '51' + d : d.length >= 10 ? d : '';
+  };
+
+  function openTrackModal(orderId) {
+    const o = read('orders', []).find(x => String(x.id) === String(orderId));
+    if (!o?.webId) return;
+    const url = trackUrl(o),
+      first = String(o.customerName || '').split(' ')[0],
+      msg = `Hola${first && !/^Mesa /.test(o.customerName) ? ' ' + first : ''}, aquí puedes ver cómo va tu pedido #${o.id} de VIVA CAFÉ: ${url}`,
+      wa = o.phone && waNumber(o.phone);
+    window.openForm(
+      `Link del pedido #${o.id}`,
+      `<div class="web-link-modal"><section><p>Con este link el cliente vuelve a ver el número y el avance de su pedido. Solo sirve para este pedido.</p>
+        <div class="web-link-row"><input id="webTrackUrl" readonly value="${esc(url)}"><button type="button" class="small-btn" id="webTrackCopy">Copiar</button></div>
+        ${
+          wa
+            ? `<p style="margin-top:14px"><a class="primary-btn web-wa-btn" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Enviar por WhatsApp a ${esc(o.phone)}</a></p>`
+            : '<p style="margin-top:14px">Este pedido no tiene celular registrado: copia el link y envíaselo por donde prefieras.</p>'
+        }</section></div>`,
+      'Listo',
+      () => window.closeModal?.(),
+    );
+    $('#webTrackCopy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        $('#webTrackUrl').select();
+        document.execCommand('copy');
+      }
+      notify('Link del pedido copiado.');
+    };
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-track-link]');
+    if (b) openTrackModal(b.dataset.trackLink);
+  });
+
   function addButton() {
     const newBtn = $('#newOrderBtn');
     if (!newBtn || $('#webLinkBtn')) return;
