@@ -114,9 +114,43 @@
   }
 
   // ---------- Reparto en vivo ----------
+  // El seguimiento de inDrive se muestra dentro de esta página (su sitio lo permite).
+  // Otras apps se abren aparte: muchas no dejan mostrarse dentro de otra página.
+  const EMBED_HOSTS = ['sharetrip.indrive.com'];
+  const embeddable = url => {
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' && EMBED_HOSTS.includes(u.hostname);
+    } catch {
+      return false;
+    }
+  };
+  // Vive en un elemento propio: así no se recarga cada vez que se redibuja la página.
+  const extBox = Object.assign(document.createElement('div'), { className: 'ext-trip' });
+  function showExtTrip() {
+    const slot = document.getElementById('extSlot');
+    if (!slot || !trip?.url) return;
+    if (extBox.dataset.url !== trip.url) {
+      extBox.dataset.url = trip.url;
+      const f = document.createElement('iframe');
+      f.src = trip.url;
+      f.title = 'Seguimiento del motorizado';
+      f.referrerPolicy = 'no-referrer';
+      // Puede usar su mapa, pero no cambiar ni redirigir esta página.
+      f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+      extBox.replaceChildren(f);
+    }
+    slot.replaceWith(extBox);
+  }
+
   function tripCard() {
     if (!trip) return '';
     const title = `<h3>${trip.name ? 'Lo lleva ' + esc(trip.name) : 'Tu pedido en ruta'}</h3>${trip.plate ? `<p class="hint">Placa ${esc(trip.plate)}</p>` : ''}`;
+    if (trip.type === 'externo' && embeddable(trip.url))
+      return `<div class="card">${title}<div id="extSlot"></div>
+        <a class="ghost-btn trip-link" href="${esc(trip.url)}" target="_blank" rel="noopener noreferrer">¿No carga el mapa? Ábrelo en inDrive</a>
+        ${tripError ? `<div class="error" role="alert">${esc(tripError)}</div>` : ''}
+        <button type="button" class="ghost-btn trip-link" data-received ${confirming ? 'disabled' : ''}>Ya recibí mi pedido</button></div>`;
     if (trip.type === 'externo')
       return `<div class="card">${title}<p>Puedes seguir al motorizado en la app que lleva tu pedido.</p>
         ${/^https:\/\//.test(trip.url || '') ? `<a class="send-btn trip-link" href="${esc(trip.url)}" target="_blank" rel="noopener noreferrer">Ver motorizado en vivo</a>` : ''}
@@ -239,6 +273,7 @@
       <p style="text-align:center"><a class="ghost-btn" style="display:inline-block;text-decoration:none" href="pedir.html${o.table ? `?mesa=${encodeURIComponent(o.table)}` : ''}">Hacer otro pedido</a></p>`);
     updateTrip();
     showTripMap();
+    showExtTrip();
   }
 
   // ---------- Actualización ----------
