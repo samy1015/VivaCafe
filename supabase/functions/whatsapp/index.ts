@@ -93,32 +93,56 @@ function readMessages(body: any): Incoming[] {
 }
 
 // ---------- Envío ----------
+type Option = { id: string; titulo: string; descripcion?: string };
 type Outgoing = {
   id: number;
   telefono: string;
   texto: string;
-  botones: { id: string; titulo: string }[] | null;
+  // Botones sueltos (hasta 3) o una lista con un botón que abre hasta 10 opciones.
+  botones: Option[] | { lista: string; opciones: Option[] } | null;
 };
+
+// deno-lint-ignore no-explicit-any
+function interactive(m: Outgoing): any {
+  const b = m.botones;
+  if (Array.isArray(b) && b.length)
+    return {
+      type: 'button',
+      body: { text: m.texto.slice(0, 1024) },
+      action: {
+        buttons: b
+          .slice(0, 3)
+          .map(o => ({ type: 'reply', reply: { id: o.id, title: o.titulo.slice(0, 20) } })),
+      },
+    };
+  if (b && !Array.isArray(b) && b.opciones?.length)
+    return {
+      type: 'list',
+      body: { text: m.texto.slice(0, 1024) },
+      action: {
+        button: b.lista.slice(0, 20),
+        sections: [
+          {
+            title: 'VIVA CAFÉ',
+            rows: b.opciones.slice(0, 10).map(o => ({
+              id: o.id,
+              title: o.titulo.slice(0, 24),
+              ...(o.descripcion ? { description: o.descripcion.slice(0, 72) } : {}),
+            })),
+          },
+        ],
+      },
+    };
+  return null;
+}
 
 async function sendOne(m: Outgoing): Promise<{ waId?: string; error?: string }> {
   const token = env('WHATSAPP_TOKEN'),
     phoneId = env('WHATSAPP_PHONE_NUMBER_ID');
   if (!token || !phoneId) return { error: 'Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en Supabase.' };
-  const payload = m.botones?.length
-    ? {
-        messaging_product: 'whatsapp',
-        to: m.telefono,
-        type: 'interactive',
-        interactive: {
-          type: 'button',
-          body: { text: m.texto.slice(0, 1024) },
-          action: {
-            buttons: m.botones
-              .slice(0, 3)
-              .map(b => ({ type: 'reply', reply: { id: b.id, title: b.titulo.slice(0, 20) } })),
-          },
-        },
-      }
+  const inter = interactive(m);
+  const payload = inter
+    ? { messaging_product: 'whatsapp', to: m.telefono, type: 'interactive', interactive: inter }
     : {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',

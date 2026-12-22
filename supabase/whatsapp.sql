@@ -33,7 +33,7 @@ create table if not exists public.viva_wa_mensajes (
   telefono text not null,
   entrante boolean not null,
   texto text not null,
-  botones jsonb,                           -- [{ id, titulo }] para mensajes con botones
+  botones jsonb,                           -- [{ id, titulo }] botones, o { lista, opciones: [{ id, titulo, descripcion }] }
   estado text not null default 'pendiente'
     check (estado in ('recibido', 'pendiente', 'enviando', 'enviado', 'omitido', 'error')),
   motivo text,                             -- por qué no se envió
@@ -226,6 +226,60 @@ drop trigger if exists viva_wa_aviso_pedido on public.viva_pedidos;
 create trigger viva_wa_aviso_pedido after insert or update of state, pay_status on public.viva_pedidos
 for each row execute function public.viva_wa_aviso_pedido();
 
+-- La carta actual del panel en un solo mensaje: por categoría, con precios y el enlace para pedir.
+create or replace function public.viva_wa_carta(p_tel text)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_menu jsonb := (select value from viva_store where key = 'viva_productsV3');
+  v_cats jsonb := (select value from viva_store where key = 'viva_categoriesV3');
+  v_sitio text := (select sitio from viva_wa_ajustes where id = 1);
+  v_texto text := '';
+  v_fin text;
+  r record;
+  v_cat text := null;
+begin
+  if jsonb_typeof(v_menu) is distinct from 'array' then
+    return 'La carta no está disponible en este momento. Escribe «persona» y te atendemos.';
+  end if;
+  if jsonb_typeof(v_cats) is distinct from 'array' then
+    v_cats := '[]'::jsonb;
+  end if;
+  for r in
+    select coalesce(nullif(btrim(p ->> 'category'), ''), 'OTROS') cat, btrim(p ->> 'name') nombre,
+           case when (p ->> 'price') ~ '^[0-9]+(\.[0-9]+)?$' then (p ->> 'price')::numeric else 0 end precio,
+           coalesce((select c.n from jsonb_array_elements_text(v_cats) with ordinality c(v, n)
+                      where c.v = p ->> 'category'), 1000) orden,
+           x.n pos
+      from jsonb_array_elements(v_menu) with ordinality x(p, n)
+     where coalesce(p ->> 'active', 'true') <> 'false' and coalesce(btrim(p ->> 'name'), '') <> ''
+     order by orden, cat, pos
+  loop
+    if v_cat is distinct from r.cat then
+      v_texto := v_texto || chr(10) || '*' || upper(r.cat) || '*' || chr(10);
+      v_cat := r.cat;
+    end if;
+    v_texto := v_texto || '• ' || r.nombre || ' — S/ ' || to_char(r.precio, 'FM999990.00') || chr(10);
+  end loop;
+  if v_texto = '' then
+    return 'Por ahora no tenemos productos disponibles. Escribe «persona» y te atendemos.';
+  end if;
+  v_fin := case when v_sitio is null then chr(10) || 'Para pedir, escribe «persona».'
+    else chr(10) || 'Pide aquí 👇' || chr(10) || v_sitio || 'pedir.html?tel=' || p_tel end;
+  -- WhatsApp acepta hasta 4096 letras por mensaje
+  if char_length(v_texto) > 3700 then
+    v_texto := left(v_texto, 3700);
+    v_texto := left(v_texto, length(v_texto) - position(chr(10) in reverse(v_texto)) + 1)
+      || '…y más en el enlace.' || chr(10);
+  end if;
+  return '☕ *NUESTRA CARTA*' || chr(10) || v_texto || v_fin;
+end;
+$$;
+
 -- ---------- Para la función de Supabase (solo service_role) ----------
 -- p: { id, from, name, text, button }. Guarda el mensaje y deja en la cola la respuesta del bot.
 create or replace function public.viva_wa_recibir(p jsonb)
@@ -278,6 +332,11 @@ begin
     update viva_wa_contactos set humano = true, humano_desde = now(), no_leidos = no_leidos + 1
      where telefono = v_tel;
     perform viva_wa_encolar(v_tel, 'Listo, avisamos al equipo. Una persona te responderá por aquí en cuanto pueda. 🙋', 'bot');
+    return;
+  end if;
+
+  if v_boton = 'carta' or v_texto ~* '^\s*(la\s+|ver\s+(la\s+)?)?(carta|men[uú])\s*[.!?]*\s*$' then
+    perform viva_wa_encolar(v_tel, viva_wa_carta(v_tel), 'bot');
     return;
   end if;
 
@@ -334,7 +393,12 @@ begin
   perform viva_wa_encolar(v_tel,
     '¡Hola' || case when v_nombre <> '' then ', ' || v_nombre else '' end
       || '! Soy el asistente de VIVA CAFÉ ☕ ¿Qué quieres hacer?', 'bot',
-    '[{"id":"pedir","titulo":"Hacer pedido"},{"id":"ver","titulo":"Ver mi pedido"},{"id":"persona","titulo":"Hablar con persona"}]'::jsonb);
+    -- Lista: un botón «Ver opciones» que abre las 4 opciones (WhatsApp permite solo 3 botones sueltos).
+    '{"lista":"Ver opciones","opciones":[
+       {"id":"carta","titulo":"Ver la carta","descripcion":"Productos y precios"},
+       {"id":"pedir","titulo":"Hacer pedido","descripcion":"Elige y envía tu pedido desde la web"},
+       {"id":"ver","titulo":"Ver mi pedido","descripcion":"Cómo va tu pedido"},
+       {"id":"persona","titulo":"Hablar con persona","descripcion":"Te responde alguien del café"}]}'::jsonb);
 end;
 $$;
 
@@ -522,7 +586,7 @@ begin
     'viva_wa_aviso_pedido()', 'viva_wa_recibir(jsonb)', 'viva_wa_por_enviar()',
     'viva_wa_resultado(bigint, text, text)', 'viva_wa_chats()', 'viva_wa_conversacion(text)',
     'viva_wa_responder(text, text)', 'viva_wa_atender(text, boolean)', 'viva_wa_guardar_ajustes(jsonb)',
-    'viva_wa_publico()'] loop
+    'viva_wa_publico()', 'viva_wa_carta(text)'] loop
     execute 'revoke execute on function public.' || f || ' from public, anon, authenticated';
   end loop;
   -- service_role solo existe en Supabase

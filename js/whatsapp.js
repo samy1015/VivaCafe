@@ -193,9 +193,12 @@
                 error: 'Error',
               }[m.estado] || ''
             : '';
-        const buttons = Array.isArray(m.botones)
-          ? `<div class="wa-btns">${m.botones.map(b => `<span>${esc(b.titulo)}</span>`).join('')}</div>`
-          : '';
+        const b = m.botones,
+          buttons = Array.isArray(b)
+            ? `<div class="wa-btns">${b.map(o => `<span>${esc(o.titulo)}</span>`).join('')}</div>`
+            : b?.opciones
+              ? `<div class="wa-btns wa-list"><span>☰ ${esc(b.lista)}</span>${b.opciones.map(o => `<small>${esc(o.titulo)}</small>`).join('')}</div>`
+              : '';
         return `<div class="wa-msg ${out ? 'out' : 'in'}"><div class="wa-bubble">${linkify(m.texto)}${buttons}</div><small>${esc(who)}${who ? ' · ' : ''}${hour(m.creado)}${status ? ' · ' + status : ''}${m.motivo ? ` — ${esc(m.motivo)}` : ''}</small></div>`;
       })
       .join('');

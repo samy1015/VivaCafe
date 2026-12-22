@@ -6,7 +6,8 @@ Meta cambia sus pantallas a menudo: si un botón tiene otro nombre, busca el má
 
 ## Qué hace
 
-- Responde con tres botones: **Hacer pedido**, **Ver mi pedido** y **Hablar con persona**.
+- Saluda con un botón **Ver opciones** que abre la lista: **Ver la carta**, **Hacer pedido**, **Ver mi pedido** y **Hablar con persona**.
+- **Ver la carta** (o escribir «carta» o «menú») manda la carta actual del panel en un mensaje: por categoría, con precios y el enlace para pedir.
 - **Hacer pedido** manda el enlace de la carta con el celular del cliente ya escrito.
 - Al registrarse el pedido, le manda el enlace para seguirlo.
 - Le avisa cuando el pedido se prepara, está listo, va en camino, se entrega o se cancela, y cuando su pago se confirma o se rechaza.
@@ -109,7 +110,7 @@ supabase secrets set --env-file .env
 1. Abre el panel **desde la web publicada** (no desde tu computadora) como Gerente.
 2. **WhatsApp → Ajustes**: escribe el número del bot con 51 delante y toca **Guardar**. Eso guarda la dirección de la web y de la función.
 3. Desde tu celular (el que agregaste en «Para»), escribe «hola» al número de prueba.
-4. Debe responder con los tres botones, y el chat aparece en el panel.
+4. Debe responder con el botón **Ver opciones**, y el chat aparece en el panel.
 
 Si no responde: Supabase → **Edge Functions → whatsapp → Logs**. En el panel, cada mensaje que no salió muestra el motivo (por ejemplo «Token vencido»).
 

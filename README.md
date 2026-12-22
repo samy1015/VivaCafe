@@ -61,7 +61,7 @@ El archivo `_redirects` hace que `/pedido/CODIGO` abra el seguimiento. En GitHub
 
 ## Bot de WhatsApp
 
-Con la API oficial de Meta y la función de Supabase `supabase/functions/whatsapp/index.ts`. Responde con botones (sin IA), manda el enlace de la carta y del seguimiento, avisa los cambios del pedido y pasa el chat a una persona cuando el cliente lo pide. Gerente y Supervisor responden desde **WhatsApp** en el panel.
+Con la API oficial de Meta y la función de Supabase `supabase/functions/whatsapp/index.ts`. Responde con una lista de opciones (sin IA), muestra la carta con precios en el chat, manda el enlace para pedir y el del seguimiento, avisa los cambios del pedido y pasa el chat a una persona cuando el cliente lo pide. Gerente y Supervisor responden desde **WhatsApp** en el panel.
 
 Solo escribe dentro de las 24 horas desde el último mensaje del cliente y se detiene al llegar al límite del mes, para no salir de lo gratuito.
 

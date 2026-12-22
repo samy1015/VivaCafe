@@ -4465,3 +4465,12 @@ body {
     max-width: 90%;
   }
 }
+.wa-btns.wa-list {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.wa-btns.wa-list small {
+  color: var(--brown2);
+  padding-left: 10px;
+}
